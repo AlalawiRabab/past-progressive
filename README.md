@@ -2,6 +2,16 @@
 
 Interactive multi-user learning platform for a Grade 5 Past Progressive lesson (Storyline + Escape Room + Live Classroom Command Center).
 
+## Live site
+
+**https://alalawirabab.github.io/past-progressive/**
+
+| Role | Entry |
+|------|-------|
+| Teacher | https://alalawirabab.github.io/past-progressive/#/teacher/login |
+| Student | https://alalawirabab.github.io/past-progressive/#/student/join |
+| Observer | https://alalawirabab.github.io/past-progressive/#/observer/join (or QR from teacher) |
+
 ## Stack
 
 React · TypeScript · Vite · Tailwind CSS · Framer Motion · Lucide · Supabase (Auth, Postgres, Realtime, Storage, Edge Functions) · Recharts · Playwright · PWA · GitHub Pages

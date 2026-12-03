@@ -2,9 +2,11 @@
 
 **Product:** English Detective Agency — *The Mystery of Yesterday*  
 **Date:** 2026-12-03  
-**Verdict for owner review:** **Ready for production deploy dry-run** (do **not** publish until you approve this report)
+**Verdict:** **Published on GitHub Pages** (2026-12-03)
 
-Publishing to GitHub Pages was **not** executed in this audit (per instruction).
+**Live URL:** https://alalawirabab.github.io/past-progressive/
+
+Repo: https://github.com/AlalawiRabab/past-progressive
 
 ---
 

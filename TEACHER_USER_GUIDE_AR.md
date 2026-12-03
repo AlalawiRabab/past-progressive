@@ -2,7 +2,7 @@
 
 **الدرس:** The Mystery of Yesterday (Past Progressive)  
 **المنصة:** English Detective Agency  
-**الرابط (GitHub Pages):** `https://<user>.github.io/past-progressive/`
+**الرابط (GitHub Pages):** https://alalawirabab.github.io/past-progressive/
 
 ## قبل الحصة (5 دقائق)
 
