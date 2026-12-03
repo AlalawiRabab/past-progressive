@@ -1,0 +1,107 @@
+/* English Detective Agency — Light Design Tokens (default theme) */
+:root {
+  /* Surfaces */
+  --color-ivory: #fffdf8;
+  --color-warm-white: #ffffff;
+  --color-cream: #f9f4ec;
+  --color-lavender-mist: #e9e1ff;
+  --color-soft-lilac: #dccffb;
+  --color-blush-pink: #f8dceb;
+  --color-baby-pink: #f6e7f5;
+  --color-powder-blue: #dceeff;
+  --color-sky-blue: #cfe8ff;
+  --color-aqua-mint: #d9f5ef;
+  --color-soft-mint: #cdefe3;
+  --color-butter-yellow: #fff3bf;
+  --color-peach-cream: #ffe7d6;
+  --color-soft-coral: #ffb7a5;
+
+  /* Text */
+  --color-text-primary: #3a3550;
+  --color-text-heading: #2f2a45;
+  --color-text-secondary: #5e5873;
+  --color-text-muted: #6e6882;
+  --color-border: #e8e4f2;
+
+  /* Status */
+  --color-success-bg: #d9f5e1;
+  --color-warning-bg: #fff3bf;
+  --color-error-bg: #ffe0e0;
+  --color-info-bg: #dceeff;
+  --color-review-bg: #e9e1ff;
+  --color-completion-bg: #fff3bf;
+
+  /* Grammar cards */
+  --color-grammar-subject: #e9e1ff;
+  --color-grammar-was-were: #cfe8ff;
+  --color-grammar-verb-ing: #cdefe3;
+  --color-grammar-not: #ffb7a5;
+  --color-grammar-question: #fff3bf;
+
+  /* Teams */
+  --team-time-detectives-bg: #e9e1ff;
+  --team-time-detectives-primary: #dccffb;
+  --team-time-detectives-accent: #8062b9;
+  --team-secret-agents-bg: #dceeff;
+  --team-secret-agents-primary: #cfe8ff;
+  --team-secret-agents-accent: #407daa;
+  --team-mystery-hunters-bg: #f8dceb;
+  --team-mystery-hunters-primary: #f6e7f5;
+  --team-mystery-hunters-accent: #b35888;
+  --team-code-breakers-bg: #d9f5ef;
+  --team-code-breakers-primary: #cdefe3;
+  --team-code-breakers-accent: #328b77;
+
+  /* Elevation */
+  --shadow-soft: 0 8px 24px rgba(58, 53, 80, 0.08);
+  --shadow-card: 0 4px 16px rgba(58, 53, 80, 0.06);
+  --shadow-glow: 0 0 24px rgba(220, 207, 251, 0.55);
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 28px;
+  --radius-xl: 36px;
+
+  /* Typography */
+  --font-display: 'Nunito', 'Tajawal', system-ui, sans-serif;
+  --font-body: 'Poppins', 'Tajawal', system-ui, sans-serif;
+  --font-arabic: 'Tajawal', 'Nunito', system-ui, sans-serif;
+
+  color-scheme: light;
+  background: var(--color-ivory);
+  color: var(--color-text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration: 0.01ms;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: var(--font-body);
+  background:
+    radial-gradient(circle at 12% 8%, rgba(233, 225, 255, 0.7), transparent 36%),
+    radial-gradient(circle at 88% 12%, rgba(220, 238, 255, 0.65), transparent 34%),
+    radial-gradient(circle at 50% 100%, rgba(217, 245, 239, 0.55), transparent 40%),
+    var(--color-ivory);
+  color: var(--color-text-primary);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  color: var(--color-text-heading);
+  letter-spacing: -0.02em;
+}
+
+[dir='rtl'] body {
+  font-family: var(--font-arabic);
+}
