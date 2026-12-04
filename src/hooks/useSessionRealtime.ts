@@ -39,12 +39,9 @@ export function useSessionRealtime(sessionId?: string) {
       if (!current || current.id !== row.id) return
       const mapped = mapSessionRowToLocal(row)
       const rev = mapped.stageRevision ?? 0
-      // Ignore stale poll/realtime that would rewind a newer local revision.
-      if (
-        source !== 'hydrate' &&
-        rev < appliedRevision.current &&
-        mapped.currentStage === current.currentStage
-      ) {
+      // Ignore any stale poll/realtime older than the revision we already applied
+      // (even when current_stage differs — prevents stage rewind races).
+      if (source !== 'hydrate' && rev < appliedRevision.current) {
         return
       }
       appliedRevision.current = Math.max(appliedRevision.current, rev)

@@ -44,10 +44,14 @@ export function useWhiteboardRealtime(
     return map
   }, [teams])
 
+  const subscribedRef = useRef(false)
+
   const refresh = useCallback(async () => {
     if (!sessionId) return
     setLoading(true)
-    setSyncStatus((prev) => (prev === 'live' ? 'synchronizing' : 'connecting'))
+    setSyncStatus((prev) =>
+      prev === 'live' || subscribedRef.current ? 'synchronizing' : 'connecting',
+    )
     setError(null)
     try {
       const id = await ensureWhiteboard(sessionId)
@@ -64,6 +68,7 @@ export function useWhiteboardRealtime(
       setLocks(sectionLocks)
       setLastSyncedAt(new Date().toISOString())
       setSaveStatus('saved')
+      if (subscribedRef.current) setSyncStatus('live')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Whiteboard sync failed')
       setSyncStatus('error')
@@ -129,6 +134,7 @@ export function useWhiteboardRealtime(
       )
       .subscribe((status) => {
         if (!active) return
+        subscribedRef.current = status === 'SUBSCRIBED'
         setSyncStatus(syncStatusFromRealtime(status))
         if (status === 'SUBSCRIBED') {
           void refreshRef.current()
@@ -146,6 +152,7 @@ export function useWhiteboardRealtime(
 
     return () => {
       active = false
+      subscribedRef.current = false
       window.removeEventListener('online', onOnline)
       void safeRemoveChannel(supabase, channel)
     }

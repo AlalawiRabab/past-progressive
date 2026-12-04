@@ -585,6 +585,23 @@ function CommandCenterInner() {
                     ) : null}
                   </button>
 
+                  {live?.submission?.content ? (
+                    <div className="mt-3 rounded-[16px] bg-white/90 p-2">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--color-text-muted)]">
+                        Mission answer · {live.submission.status}
+                      </p>
+                      <p
+                        className="mt-1 break-words text-xs font-medium text-[var(--color-text-heading)]"
+                        data-testid="mirror-submission"
+                      >
+                        {String(
+                          (live.submission.content as { text?: string }).text ??
+                            JSON.stringify(live.submission.content),
+                        )}
+                      </p>
+                    </div>
+                  ) : null}
+
                   <div className="mt-3 max-h-36 space-y-1 overflow-y-auto rounded-[16px] bg-white/90 p-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--color-text-muted)]">
                       Live board

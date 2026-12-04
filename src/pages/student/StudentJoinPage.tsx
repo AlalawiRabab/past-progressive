@@ -8,8 +8,8 @@ import { TEAM_ORDER, TEAM_THEMES, type TeamKey } from '../../lib/teams'
 import { isSupabaseConfigured, tryGetSupabase } from '../../lib/supabase'
 import { useSessionStore } from '../../store/sessionStore'
 import { TeamBadge } from '../../components/teams/TeamBadge'
-import type { LessonStageId, SessionStatus } from '../../lib/lesson'
 import { ensureAnonymousStudentAuth } from '../../services/studentSession'
+import { loadSessionById, mapSessionRowToLocal, type LessonSessionRow } from '../../services/sessions'
 
 export function StudentJoinPage() {
   const navigate = useNavigate()
@@ -104,14 +104,7 @@ export function StudentJoinPage() {
         if (matched?.team_key) resolvedTeamKey = matched.team_key as TeamKey
       }
 
-      setSession({
-        id: sessionRow.id,
-        joinCode: sessionRow.join_code,
-        title: sessionRow.title,
-        status: sessionRow.status as SessionStatus,
-        paceMode: sessionRow.pace_mode,
-        currentStage: sessionRow.current_stage as LessonStageId,
-      })
+      setSession(mapSessionRowToLocal(sessionRow as LessonSessionRow))
       setParticipant({
         id: participant.id,
         displayName: participant.display_name,

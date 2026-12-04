@@ -49,8 +49,12 @@ export function useLiveMirror(sessionId?: string) {
     }
 
     let active = true
+    let debounceTimer: number | undefined
     const onChange = () => {
-      void refreshRef.current({ quiet: true })
+      window.clearTimeout(debounceTimer)
+      debounceTimer = window.setTimeout(() => {
+        void refreshRef.current({ quiet: true })
+      }, 250)
     }
 
     const channel = createUniqueChannel(supabase, `mirror:${sessionId}`)
@@ -108,6 +112,7 @@ export function useLiveMirror(sessionId?: string) {
     return () => {
       active = false
       subscribedRef.current = false
+      window.clearTimeout(debounceTimer)
       window.removeEventListener('online', onOnline)
       void safeRemoveChannel(supabase, channel)
     }

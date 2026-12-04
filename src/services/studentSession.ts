@@ -1,7 +1,7 @@
 import { getSupabase } from '../lib/supabase'
-import type { LessonStageId, SessionStatus } from '../lib/lesson'
 import type { TeamKey } from '../lib/teams'
 import type { LocalParticipant, LocalSessionSnapshot } from '../store/sessionStore'
+import { mapSessionRowToLocal, type LessonSessionRow } from './sessions'
 
 export async function restoreStudentMembership(userId: string): Promise<{
   session: LocalSessionSnapshot
@@ -21,7 +21,7 @@ export async function restoreStudentMembership(userId: string): Promise<{
 
   const { data: sessionRow, error: sessionError } = await supabase
     .from('lesson_sessions')
-    .select('id, join_code, title, status, pace_mode, current_stage')
+    .select('*')
     .eq('id', row.session_id)
     .maybeSingle()
 
@@ -38,14 +38,7 @@ export async function restoreStudentMembership(userId: string): Promise<{
   }
 
   return {
-    session: {
-      id: sessionRow.id as string,
-      joinCode: sessionRow.join_code as string,
-      title: sessionRow.title as string,
-      status: sessionRow.status as SessionStatus,
-      paceMode: sessionRow.pace_mode as LocalSessionSnapshot['paceMode'],
-      currentStage: sessionRow.current_stage as LessonStageId,
-    },
+    session: mapSessionRowToLocal(sessionRow as LessonSessionRow),
     participant: {
       id: row.id as string,
       displayName: row.display_name as string,
