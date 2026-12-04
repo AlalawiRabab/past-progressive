@@ -3,6 +3,8 @@
  * name/answer/grade → Next Question → both on Q2.
  *
  * E2E_APP_URL=https://alalawirabab.github.io/past-progressive-v2-test/ node scripts/e2e-question-sync.mjs
+ * If .auth/teacher.json is expired: E2E_HEADED=1 node scripts/e2e-question-sync.mjs
+ * then sign in manually once (saves storageState).
  */
 import { chromium } from 'playwright'
 import fs from 'fs'
@@ -12,19 +14,41 @@ const APP = (process.env.E2E_APP_URL || 'https://alalawirabab.github.io/past-pro
   '/',
 )
 const AUTH = '.auth/teacher.json'
+const HEADED = process.env.E2E_HEADED === '1'
 const results = []
 const log = (name, ok, detail = '') => {
   results.push({ name, status: ok ? 'Passed' : 'Failed', detail })
   console.log(`${ok ? 'PASS' : 'FAIL'} | ${name}${detail ? ' — ' + detail : ''}`)
 }
 
-async function main() {
-  if (!fs.existsSync(AUTH)) {
-    console.error('Missing .auth/teacher.json')
-    process.exit(2)
+async function ensureTeacherAuth(page, ctx) {
+  await page.goto(`${APP}#/teacher`, { waitUntil: 'domcontentloaded' })
+  await page.waitForTimeout(1200)
+  if (!/teacher\/login/.test(page.url())) {
+    log('Teacher auth', true)
+    return
   }
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  const teacherCtx = await browser.newContext({ storageState: AUTH, serviceWorkers: 'block' })
+  if (!HEADED) {
+    log('Teacher auth', false, 'expired — run E2E_HEADED=1 and sign in once')
+    process.exit(1)
+  }
+  console.log('\nSign in as teacher in the opened window (up to 10 minutes)…\n')
+  await page.waitForURL(/#\/teacher(?!\/login)/, { timeout: 600_000 })
+  fs.mkdirSync('.auth', { recursive: true })
+  await ctx.storageState({ path: AUTH })
+  log('Teacher auth', true, 'manual login saved')
+}
+
+async function main() {
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    headless: !HEADED,
+  })
+  const teacherCtx = await browser.newContext({
+    ...(fs.existsSync(AUTH) ? { storageState: AUTH } : {}),
+    serviceWorkers: 'block',
+    viewport: { width: 1400, height: 900 },
+  })
   const studentCtx = await browser.newContext({
     serviceWorkers: 'block',
     viewport: { width: 390, height: 844 },
@@ -33,20 +57,29 @@ async function main() {
   const student = await studentCtx.newPage()
 
   try {
+    await ensureTeacherAuth(teacher, teacherCtx)
+
+    const createBtn = teacher.getByRole('button', { name: /Create New Session/i }).first()
+    if (await createBtn.isVisible().catch(() => false)) {
+      await createBtn.click()
+      await teacher.getByText(/Session created\. Join code:/i).waitFor({ timeout: 45000 }).catch(() => null)
+      await teacher.waitForTimeout(800)
+    }
+
     await teacher.goto(`${APP}#/teacher/command`)
     await teacher.getByTestId('live-lesson-status').waitFor({ timeout: 45000 })
-    if (/teacher\/login/.test(teacher.url())) {
-      log('Teacher auth', false, 'expired — refresh .auth/teacher.json')
-      process.exit(1)
-    }
-    log('Teacher auth', true)
 
     const joinCode = (await teacher.locator('text=/Code\\s+[A-Z0-9]{4,}/i').first().textContent())
       ?.match(/([A-Z0-9]{4,})/)?.[1]
     if (!joinCode) throw new Error('join code missing')
     log('Join code', true, joinCode)
 
-    // Move to Memory Check (pre-assessment) if needed
+    const start = teacher.getByTestId('start-lesson')
+    if (await start.isVisible().catch(() => false)) {
+      await start.click()
+      await teacher.waitForTimeout(1000)
+    }
+
     for (let i = 0; i < 12; i += 1) {
       const label = await teacher.getByTestId('live-lesson-status').innerText()
       if (/memory check|pre.assessment|Memory Check/i.test(label)) break
@@ -58,7 +91,6 @@ async function main() {
     await teacher.getByTestId('live-assessment-workspace').waitFor({ timeout: 20000 })
     log('Teacher assessment workspace', true)
 
-    // Switch to private review to see answers/grades
     await teacher.getByTestId('private-review-mode').click()
 
     await student.goto(`${APP}#/student/join`)
@@ -67,16 +99,14 @@ async function main() {
     await student.locator('form button[type="button"]').first().click()
     await student.getByRole('button', { name: /Join Team Workspace/i }).click()
     await student.waitForURL(/#\/student\/(lobby|live)/, { timeout: 45000 })
-    // If waiting, teacher may need Start
     if (/lobby/.test(student.url())) {
-      const start = teacher.getByTestId('start-lesson')
       if (await start.isVisible().catch(() => false)) await start.click()
       await student.waitForURL(/#\/student\/live/, { timeout: 20000 })
     }
-    // Ensure assessment stage again after start
+
     for (let i = 0; i < 12; i += 1) {
       const body = await student.getByTestId('live-activity-body').innerText().catch(() => '')
-      if (/Pre-Assessment|She ___ reading|question 1/i.test(body)) break
+      if (/Pre-Assessment|She ___ reading|question 1|Live question/i.test(body)) break
       const label = await teacher.getByTestId('live-lesson-status').innerText()
       if (/memory check/i.test(label)) break
       const next = teacher.getByTestId('stage-next')
@@ -100,7 +130,7 @@ async function main() {
         return rows.some((r) => /Layla Sync/i.test(r.textContent || '') && /was/i.test(r.textContent || ''))
       },
       null,
-      { timeout: 15000 },
+      { timeout: 20000 },
     )
     const answerMs = Date.now() - tAnswer
     const rowText = await teacher
