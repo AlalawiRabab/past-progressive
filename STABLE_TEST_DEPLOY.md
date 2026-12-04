@@ -5,15 +5,20 @@
 **Test repo:** https://github.com/AlalawiRabab/past-progressive-v2-test  
 **Stable test URL:** https://alalawirabab.github.io/past-progressive-v2-test/
 
-**Commit / Build:** `7c70752` (footer: Build … · main)  
+**Commit / Build:** `36299aa` (footer: Build … · main)  
 **Source branch:** `reengineering/v2-realtime-content`  
 **Supabase:** `sztbmermjwtpvhqyhywz` (unchanged)  
 **Base path:** `/past-progressive-v2-test/` · HashRouter preserved  
 
-### Teacher-led sync (2026-12-04)
-- Root cause: lobby navigated to `/student/live` but the route was missing → students bounced home.
-- Fix: registered `StudentLiveLessonPage`, Start/Next bump `settings.live.stageRevision`, no student Start CTA.
-- Command Center: Start Lesson · Close Activity · Resync · live revision/sync timestamps.
+### V3 Phase 1–2 (2026-12-04)
+- Stuck **Synchronizing** fixed (hydrate/mirror restore **Live Connected**).
+- Header shows **Configured** (not realtime); Teaching Studio shows real sync status.
+- Split-screen live assessment: question left, **real student names** + answers/grades right.
+- Real Student Live Preview + stage-ack counters.
+- **Manual SQL:** run `supabase/APPLY_009_ONLY.sql` (do not re-run 007/008).
+
+### Teacher-led sync (earlier)
+- Missing `/student/live` route fixed; Start/Next drive phones via `stageRevision`.
 
 ## Portal links
 
