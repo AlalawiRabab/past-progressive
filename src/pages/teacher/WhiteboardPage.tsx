@@ -10,6 +10,23 @@ import { useSessionStore } from '../../store/sessionStore'
 import { useWhiteboardRealtime } from '../../hooks/useWhiteboardRealtime'
 import { cn } from '../../lib/cn'
 
+function saveLabel(status: string) {
+  switch (status) {
+    case 'saving':
+      return 'Saving…'
+    case 'saved':
+      return 'All Changes Saved'
+    case 'pending':
+      return 'Pending Synchronization'
+    case 'failed':
+      return 'Save Failed'
+    case 'locked':
+      return 'Whiteboard Locked'
+    default:
+      return null
+  }
+}
+
 export function WhiteboardPage() {
   const navigate = useNavigate()
   const session = useSessionStore((s) => s.session)
@@ -18,21 +35,30 @@ export function WhiteboardPage() {
   const [activeTeam, setActiveTeam] = useState<TeamKey>('time_detectives')
   const [status, setStatus] = useState<string | null>(null)
 
+  const canWriteAll = participant?.role === 'teacher'
+  const myTeamKey = participant?.teamKey
+
   const {
     items,
     teams,
     locks,
-    connected,
+    syncStatus,
     loading,
     error,
+    saveStatus,
     teamIdToKey,
     addCard,
     removeCard,
     lockSection,
-  } = useWhiteboardRealtime(session?.id)
+  } = useWhiteboardRealtime(session?.id, {
+    teacherView: canWriteAll,
+    teamKey: canWriteAll ? null : myTeamKey,
+  })
 
-  const canWriteAll = participant?.role === 'teacher'
-  const myTeamKey = participant?.teamKey
+  const visibleTeams = useMemo(() => {
+    if (canWriteAll) return TEAM_ORDER
+    return myTeamKey ? [myTeamKey] : []
+  }, [canWriteAll, myTeamKey])
 
   const counts = useMemo(() => {
     return TEAM_ORDER.reduce(
@@ -54,7 +80,7 @@ export function WhiteboardPage() {
       if (!canWriteAll && target !== myTeamKey) throw new Error('You can only write in your team section')
       await addCard(target, draft.trim(), participant?.role === 'student' ? participant.id : null)
       setDraft('')
-      setStatus('Card synced to all devices.')
+      setStatus(null)
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Could not add card')
     }
@@ -66,20 +92,56 @@ export function WhiteboardPage() {
         <Card>
           <CardContent className="space-y-3 pt-5">
             <p>No active session.</p>
-            <Button onClick={() => navigate('/teacher')}>Dashboard</Button>
+            <Button onClick={() => navigate(canWriteAll ? '/teacher' : '/student/join')}>
+              {canWriteAll ? 'Dashboard' : 'Join'}
+            </Button>
           </CardContent>
         </Card>
       </AppShell>
     )
   }
 
+  if (!canWriteAll && !myTeamKey) {
+    return (
+      <AppShell title="Team Whiteboard">
+        <Card>
+          <CardContent className="space-y-3 pt-5">
+            <p>Join a team before opening the whiteboard.</p>
+            <Button onClick={() => navigate('/student/join')}>Join</Button>
+          </CardContent>
+        </Card>
+      </AppShell>
+    )
+  }
+
+  const saveText = saveLabel(saveStatus)
+
   return (
     <AppShell
-      title="Detective Investigation Board"
-      subtitle={loading ? 'Loading live board…' : 'Live 2×2 team whiteboard'}
+      title={canWriteAll ? 'Detective Investigation Board' : `${TEAM_THEMES[myTeamKey!].name} Board`}
+      subtitle={
+        loading
+          ? 'Loading live board…'
+          : canWriteAll
+            ? 'Live 2×2 team whiteboard'
+            : 'Your team workspace only'
+      }
       actions={
         <div className="flex flex-wrap gap-2">
-          <ConnectionStatus online={connected} label={connected ? 'Board Live' : 'Reconnecting'} />
+          <ConnectionStatus status={syncStatus} />
+          {saveText ? (
+            <span
+              className={cn(
+                'inline-flex items-center rounded-full px-3 py-1.5 text-xs font-semibold',
+                saveStatus === 'failed' || saveStatus === 'locked'
+                  ? 'bg-[var(--color-error-bg)] text-[#8B3A3A]'
+                  : 'bg-[var(--color-success-bg)] text-[#216B45]',
+              )}
+              data-testid="whiteboard-save-status"
+            >
+              {saveText}
+            </span>
+          ) : null}
           {canWriteAll ? (
             <>
               <Button
@@ -98,6 +160,13 @@ export function WhiteboardPage() {
               </Button>
             </>
           ) : null}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => navigate(canWriteAll ? '/teacher/command' : '/student/mission')}
+          >
+            Back
+          </Button>
         </div>
       }
     >
@@ -126,13 +195,18 @@ export function WhiteboardPage() {
           className="h-10 min-w-[220px] flex-1 rounded-[14px] border border-[var(--color-border)] px-3"
           placeholder="Add sticky note / word card"
           value={draft}
-          disabled={loading || Boolean(error)}
+          disabled={loading || Boolean(error) || Boolean(myTeamKey && locks[myTeamKey!] && !canWriteAll)}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') void onAdd()
           }}
+          data-testid="whiteboard-draft"
         />
-        <Button onClick={() => void onAdd()} disabled={loading || Boolean(error) || !draft.trim()}>
+        <Button
+          onClick={() => void onAdd()}
+          disabled={loading || Boolean(error) || !draft.trim()}
+          data-testid="whiteboard-add"
+        >
           Add Card
         </Button>
       </div>
@@ -141,15 +215,17 @@ export function WhiteboardPage() {
         <p
           className={cn(
             'mb-4 rounded-[16px] px-3 py-2 text-sm',
-            error ? 'bg-[var(--color-error-bg)] text-[#8B3A3A]' : 'bg-[var(--color-info-bg)] text-[#24577A]',
+            error || saveStatus === 'failed'
+              ? 'bg-[var(--color-error-bg)] text-[#8B3A3A]'
+              : 'bg-[var(--color-info-bg)] text-[#24577A]',
           )}
         >
           {error ?? status}
         </p>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {TEAM_ORDER.map((teamKey) => {
+      <div className={cn('grid gap-4', visibleTeams.length > 1 ? 'md:grid-cols-2' : '')}>
+        {visibleTeams.map((teamKey) => {
           const team = TEAM_THEMES[teamKey]
           const teamId = teams[teamKey]?.id
           const sectionItems = items.filter((item) => item.team_id === teamId)
@@ -159,6 +235,7 @@ export function WhiteboardPage() {
               key={teamKey}
               className="min-h-[260px] rounded-[28px] border border-white p-4 shadow-[var(--shadow-card)]"
               style={{ background: team.background }}
+              data-testid={`whiteboard-section-${teamKey}`}
             >
               <div className="mb-3 flex items-center justify-between">
                 <TeamBadge teamKey={teamKey} />
@@ -187,6 +264,7 @@ export function WhiteboardPage() {
                       top: `${item.position_y}%`,
                       background: item.color ?? '#FFF3BF',
                     }}
+                    data-testid="whiteboard-card"
                   >
                     <p>{String(item.content?.text ?? '')}</p>
                     {canWriteAll || teamIdToKey.get(item.team_id) === myTeamKey ? (
@@ -202,7 +280,7 @@ export function WhiteboardPage() {
                 ))}
                 {sectionItems.length === 0 ? (
                   <p className="text-sm text-[var(--color-text-muted)]">
-                    Live cards will appear here across all devices.
+                    Live cards will appear here across devices in this team.
                   </p>
                 ) : null}
               </div>

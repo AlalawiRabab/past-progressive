@@ -11,6 +11,7 @@ import { LearningImpactPage } from './pages/teacher/LearningImpactPage'
 import { AwardsPage } from './pages/teacher/AwardsPage'
 import { ReportsPage } from './pages/teacher/ReportsPage'
 import { LeaderboardPage } from './pages/teacher/LeaderboardPage'
+import { ContentStudioPage } from './pages/teacher/ContentStudioPage'
 import { TeacherPlaceholderPage } from './pages/teacher/TeacherPlaceholderPage'
 import { StudentJoinPage } from './pages/student/StudentJoinPage'
 import { StudentLobbyPage } from './pages/student/StudentLobbyPage'
@@ -44,9 +45,10 @@ export default function App() {
           path="/teacher/students"
           element={<TeacherPlaceholderPage title="Students & Teams" />}
         />
+        <Route path="/teacher/content-studio" element={<ContentStudioPage />} />
         <Route
           path="/teacher/settings"
-          element={<TeacherPlaceholderPage title="Lesson Settings" />}
+          element={<ContentStudioPage />}
         />
         <Route path="/teacher/analytics" element={<LearningImpactPage />} />
         <Route path="/teacher/awards" element={<AwardsPage />} />

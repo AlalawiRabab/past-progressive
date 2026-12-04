@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test:e2e:functional": "node scripts/e2e-functional.mjs",
     "test:e2e:whiteboard": "node scripts/e2e-whiteboard-sync.mjs",
+    "test:e2e:cross-device": "node scripts/e2e-cross-device.mjs",
     "test:e2e:install": "playwright install --with-deps"
   },
   "dependencies": {

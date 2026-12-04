@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Ca
 import { ConnectionStatus } from '../../components/ui/ConnectionStatus'
 import { TeamBadge } from '../../components/teams/TeamBadge'
 import { DEFAULT_LESSON_STAGES } from '../../lib/lesson'
-import { TEAM_ORDER, TEAM_THEMES } from '../../lib/teams'
+import { TEAM_ORDER, TEAM_THEMES, type TeamKey } from '../../lib/teams'
 import { useSessionStore } from '../../store/sessionStore'
 import {
   loadLatestTeacherSession,
@@ -28,11 +28,14 @@ import { TeacherEvaluationSidebar } from '../../components/evaluation/TeacherEva
 import { TimerControls } from '../../components/timers/TimerControls'
 import { useLiveMirror } from '../../hooks/useLiveMirror'
 import { useSessionRealtime } from '../../hooks/useSessionRealtime'
-import { unlockAudio } from '../../lib/audio'
+import { unlockAudio, playTeamSound } from '../../lib/audio'
 import { formatTimer } from '../../services/timers'
 import { useTimersRealtime } from '../../hooks/useTimersRealtime'
 import { tryGetSupabase } from '../../lib/supabase'
 import { ErrorBoundary } from '../../components/system/ErrorBoundary'
+import { useCompletionBell } from '../../hooks/useCompletionBell'
+import { setPresentationMode, type PresentationMode } from '../../services/presentation'
+import { setSectionLock } from '../../services/whiteboard'
 
 export function CommandCenterPage() {
   return (
@@ -47,7 +50,7 @@ function CommandCenterInner() {
   const session = useSessionStore((s) => s.session)
   const setStage = useSessionStore((s) => s.setStage)
   const setSession = useSessionStore((s) => s.setSession)
-  const [muted, setMuted] = useState(false)
+  const [soundsEnabled, setSoundsEnabled] = useState(false)
   const [selectedTeam, setSelectedTeam] = useState(TEAM_ORDER[0])
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -56,8 +59,12 @@ function CommandCenterInner() {
   const [hydrating, setHydrating] = useState(!session)
 
   const { connected } = useSessionRealtime(session?.id)
-  const { teams: liveTeams } = useLiveMirror(session?.id)
+  const { teams: liveTeams, syncStatus: mirrorSync } = useLiveMirror(session?.id)
   const { timers } = useTimersRealtime(session?.id)
+  const { latest: completionAlert, history: completionHistory, dismiss } = useCompletionBell(
+    session?.id,
+    soundsEnabled,
+  )
 
   useEffect(() => {
     if (useSessionStore.persist.hasHydrated()) {
@@ -101,6 +108,15 @@ function CommandCenterInner() {
     const idx = DEFAULT_LESSON_STAGES.findIndex((s) => s.id === session.currentStage)
     return idx >= 0 ? idx : 0
   }, [session?.currentStage])
+
+  const joinedCount = useMemo(
+    () => liveTeams.reduce((sum, t) => sum + t.memberNames.length, 0),
+    [liveTeams],
+  )
+  const onlineCount = useMemo(
+    () => liveTeams.reduce((sum, t) => sum + t.onlineCount, 0),
+    [liveTeams],
+  )
 
   if (!persistReady || !session) {
     return (
@@ -161,11 +177,40 @@ function CommandCenterInner() {
   async function acknowledgeSignal(signalId: string, response: string) {
     const supabase = tryGetSupabase()
     if (!supabase) return
-    await supabase
+    const { error } = await supabase
       .from('team_signals')
       .update({ teacher_response: response, responded_at: new Date().toISOString() })
       .eq('id', signalId)
+    if (error) {
+      setNote(error.message)
+      return
+    }
     setNote(`Responded: ${response}`)
+  }
+
+  function openPresentationWindow() {
+    const url = `${window.location.origin}${import.meta.env.BASE_URL || '/'}#/teacher/presentation`
+    window.open(url, 'eda-presentation', 'noopener,noreferrer,width=1280,height=720')
+  }
+
+  async function pushPresentation(mode: PresentationMode, focusTeam?: TeamKey) {
+    if (!session) return
+    try {
+      await setPresentationMode(session.id, mode, focusTeam ? { focusTeam } : {})
+      setNote(`Presentation → ${mode}${focusTeam ? ` (${TEAM_THEMES[focusTeam].name})` : ''}`)
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Could not update presentation')
+    }
+  }
+
+  async function lockTeamBoard(teamKey: TeamKey, locked: boolean) {
+    if (!session) return
+    try {
+      await setSectionLock(session.id, teamKey, locked)
+      setNote(`${TEAM_THEMES[teamKey].name}: ${locked ? 'Locked' : 'Opened'}`)
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Could not update lock')
+    }
   }
 
   return (
@@ -175,20 +220,34 @@ function CommandCenterInner() {
         subtitle={`Code ${session.joinCode} · ${(session.currentStage ?? 'secret_mission').replaceAll('_', ' ')}`}
         actions={
           <div className="flex items-center gap-2">
-            <ConnectionStatus online={connected} />
-            <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/presentation')}>
+            <ConnectionStatus
+              status={mirrorSync === 'live' && connected ? 'live' : mirrorSync}
+            />
+            <Button variant="secondary" size="sm" onClick={openPresentationWindow}>
               <Presentation className="h-4 w-4" />
-              Present
+              Open Presentation
+            </Button>
+            <Button
+              variant={soundsEnabled ? 'primary' : 'secondary'}
+              size="sm"
+              data-testid="enable-classroom-sounds"
+              onClick={() => {
+                unlockAudio()
+                setSoundsEnabled(true)
+                setNote('Classroom sounds enabled')
+              }}
+            >
+              <Volume2 className="h-4 w-4" />
+              {soundsEnabled ? 'Sounds On' : 'Enable Sounds'}
             </Button>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
-                unlockAudio()
-                setMuted((v) => !v)
+                setSoundsEnabled(false)
               }}
             >
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              <VolumeX className="h-4 w-4" />
             </Button>
           </div>
         }
@@ -197,6 +256,9 @@ function CommandCenterInner() {
           className="mb-4 flex flex-wrap items-center gap-2 rounded-[20px] border border-[var(--color-border)] bg-white/80 p-2 shadow-sm"
           data-testid="command-quick-bar"
         >
+          <span className="rounded-full bg-[var(--color-cream)] px-3 py-1 text-xs font-bold">
+            Students {joinedCount} · Online {onlineCount}
+          </span>
           <Button
             variant="secondary"
             size="sm"
@@ -221,25 +283,87 @@ function CommandCenterInner() {
             {session.status === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
             {session.status === 'paused' ? 'Resume' : 'Pause'}
           </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void pushPresentation('lesson')}
+          >
+            Show Welcome
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void pushPresentation('rooms')}
+          >
+            Show All Teams
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void pushPresentation('whiteboard', selectedTeam)}
+          >
+            Show Board
+          </Button>
           <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/mirror')}>
             Live Mirror
           </Button>
           <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/whiteboard')}>
             Whiteboard
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/observers')}>
-            Observers
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/analytics')}>
-            Learning Impact
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/leaderboard')}>
-            Leaderboard
-          </Button>
           <Button variant="ghost" size="sm" onClick={() => setSidebarOpen((v) => !v)}>
             {sidebarOpen ? 'Hide Evaluation' : 'Show Evaluation'}
           </Button>
         </div>
+
+        {completionAlert ? (
+          <div
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border-4 border-[#E8C96A] bg-[#FFFDF8] px-4 py-3"
+            data-testid="completion-alert"
+            role="alert"
+          >
+            <div className="flex items-center gap-3">
+              <Bell className="h-6 w-6 text-[#B08900]" />
+              <div>
+                <p className="font-extrabold text-[var(--color-text-heading)]">
+                  {TEAM_THEMES[completionAlert.teamKey].name} completed the mission
+                </p>
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  {new Date(completionAlert.completedAt).toLocaleTimeString()}
+                  {!soundsEnabled ? ' · Enable Sounds to hear the team bell' : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setSelectedTeam(completionAlert.teamKey)
+                  navigate('/teacher/whiteboard')
+                }}
+              >
+                Open Board
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  if (soundsEnabled) playTeamSound(completionAlert.teamKey)
+                  else {
+                    unlockAudio()
+                    setSoundsEnabled(true)
+                    playTeamSound(completionAlert.teamKey)
+                  }
+                }}
+              >
+                Test Bell
+              </Button>
+              <Button size="sm" variant="ghost" onClick={dismiss}>
+                Dismiss
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {note ? (
           <p className="mb-4 rounded-[16px] bg-[var(--color-info-bg)] px-3 py-2 text-sm text-[#24577A]">
@@ -252,44 +376,82 @@ function CommandCenterInner() {
         </div>
 
         <div className={`grid gap-4 ${sidebarOpen ? 'xl:grid-cols-[1fr_320px]' : ''}`}>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2" data-testid="live-mission-mirror">
             {TEAM_ORDER.map((teamKey) => {
               const team = TEAM_THEMES[teamKey]
               const Icon = team.icon
               const live = liveTeams.find((t) => t.teamKey === teamKey)
               const timer = timers.find((t) => t.scope === 'team' && t.team_key === teamKey)
               return (
-                <button
+                <div
                   key={teamKey}
-                  type="button"
-                  onClick={() => setSelectedTeam(teamKey)}
-                  className="rounded-[28px] border border-white/80 p-4 text-left shadow-[var(--shadow-card)] transition hover:-translate-y-0.5"
+                  className="rounded-[28px] border border-white/80 p-4 text-left shadow-[var(--shadow-card)]"
                   style={{
                     background: team.background,
-                    boxShadow: live?.completedAt ? '0 0 0 4px #E8C96A' : undefined,
+                    boxShadow:
+                      live?.completedAt || live?.signal
+                        ? live?.completedAt
+                          ? '0 0 0 4px #E8C96A'
+                          : '0 0 0 4px #F0C674'
+                        : undefined,
                   }}
                 >
-                  <div className="mb-3 flex items-center justify-between">
-                    <TeamBadge teamKey={teamKey} />
-                    <Bell className="h-4 w-4" style={{ color: team.accent }} />
-                  </div>
-                  <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white/80">
-                    <Icon className="h-5 w-5" style={{ color: team.accent }} />
-                  </div>
-                  <p className="font-bold text-[var(--color-text-heading)]">{team.mission}</p>
-                  <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                    Online {live?.onlineCount ?? 0} · Board {live?.boardItemCount ?? 0} · Score{' '}
-                    {live?.score ?? 0}
-                  </p>
-                  {timer ? (
-                    <p className="mt-2 text-lg font-extrabold" style={{ color: team.accent }}>
-                      {formatTimer(timer.remaining)}
+                  <button
+                    type="button"
+                    className="w-full text-left"
+                    onClick={() => setSelectedTeam(teamKey)}
+                  >
+                    <div className="mb-3 flex items-center justify-between">
+                      <TeamBadge teamKey={teamKey} />
+                      <Bell className="h-4 w-4" style={{ color: team.accent }} />
+                    </div>
+                    <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white/80">
+                      <Icon className="h-5 w-5" style={{ color: team.accent }} />
+                    </div>
+                    <p className="font-bold text-[var(--color-text-heading)]">{team.mission}</p>
+                    <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                      Online {live?.onlineCount ?? 0} · Board {live?.boardItemCount ?? 0} · Score{' '}
+                      {live?.score ?? 0}
+                      {live?.whiteboardLocked ? ' · Locked' : ''}
                     </p>
-                  ) : null}
-                  {live?.signal ? (
+                    <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                      {(live?.memberNames ?? []).join(', ') || 'No students yet'}
+                    </p>
+                    {timer ? (
+                      <p className="mt-2 text-lg font-extrabold" style={{ color: team.accent }}>
+                        {formatTimer(timer.remaining)}
+                      </p>
+                    ) : null}
+                  </button>
+
+                  <div className="mt-3 max-h-36 space-y-1 overflow-y-auto rounded-[16px] bg-white/90 p-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--color-text-muted)]">
+                      Live board
+                    </p>
+                    {(live?.boardItems ?? []).length === 0 ? (
+                      <p className="text-xs text-[var(--color-text-muted)]">Waiting for stickies…</p>
+                    ) : (
+                      (live?.boardItems ?? []).map((item) => (
+                        <p
+                          key={item.id}
+                          className="rounded-[10px] bg-[#FFF3BF] px-2 py-1 text-xs font-medium text-[var(--color-text-heading)]"
+                          data-testid="mirror-sticky"
+                        >
+                          {item.text || '(empty)'}
+                          {item.authorName ? (
+                            <span className="ml-1 text-[10px] text-[var(--color-text-muted)]">
+                              · {item.authorName}
+                            </span>
+                          ) : null}
+                        </p>
+                      ))
+                    )}
+                  </div>
+
+                  {live?.signal && !live.signal.teacher_response ? (
                     <div className="mt-2 space-y-1">
                       <p className="rounded-[12px] bg-white/80 px-2 py-1 text-xs font-semibold">
-                        {live.signal.signal_type}
+                        Help: {live.signal.signal_type}
                       </p>
                       <div className="flex flex-wrap gap-1">
                         {['Acknowledge', 'I Am Coming', 'Please Wait', 'Grant Extra Time'].map(
@@ -298,10 +460,7 @@ function CommandCenterInner() {
                               key={label}
                               type="button"
                               className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setNote(`${team.name}: ${label}`)
-                              }}
+                              onClick={() => void acknowledgeSignal(live.signal!.id, label)}
                             >
                               {label}
                             </button>
@@ -309,6 +468,10 @@ function CommandCenterInner() {
                         )}
                       </div>
                     </div>
+                  ) : live?.signal?.teacher_response ? (
+                    <p className="mt-2 text-xs font-semibold text-[#216B45]">
+                      Responded: {live.signal.teacher_response}
+                    </p>
                   ) : (
                     <p
                       className="mt-3 text-xs font-semibold uppercase tracking-wide"
@@ -317,7 +480,24 @@ function CommandCenterInner() {
                       {live?.completedAt ? 'Waiting for teacher review' : 'In progress'}
                     </p>
                   )}
-                </button>
+
+                  <div className="mt-3 flex flex-wrap gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void lockTeamBoard(teamKey, !(live?.whiteboardLocked))}
+                    >
+                      {live?.whiteboardLocked ? 'Unlock' : 'Lock'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void pushPresentation('whiteboard', teamKey)}
+                    >
+                      Present
+                    </Button>
+                  </div>
+                </div>
               )
             })}
           </div>
@@ -333,34 +513,38 @@ function CommandCenterInner() {
 
         <Card className="mt-4">
           <CardHeader>
-            <CardTitle>Bottom Panel</CardTitle>
+            <CardTitle>Completion History</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-wrap gap-2 text-sm">
-            <Link
-              className="rounded-full bg-[var(--color-powder-blue)] px-3 py-1 font-semibold text-[#24577A]"
-              to="/teacher/observers"
-            >
-              Observer QR / Link
-            </Link>
-            <Link
-              className="rounded-full bg-[var(--color-lavender-mist)] px-3 py-1 font-semibold text-[#8062B9]"
-              to="/teacher/awards"
-            >
-              Awards
-            </Link>
-            <Link
-              className="rounded-full bg-[var(--color-aqua-mint)] px-3 py-1 font-semibold text-[#328B77]"
-              to="/teacher/reports"
-            >
-              Reports
-            </Link>
-            <button
-              type="button"
-              className="rounded-full bg-[var(--color-cream)] px-3 py-1 font-semibold"
-              onClick={() => void acknowledgeSignal}
-            >
-              Signals live in team cards
-            </button>
+          <CardContent className="space-y-2 text-sm">
+            {completionHistory.length === 0 ? (
+              <p className="text-[var(--color-text-muted)]">No mission bells yet.</p>
+            ) : (
+              completionHistory.slice(0, 6).map((item) => (
+                <p key={item.id}>
+                  {TEAM_THEMES[item.teamKey].name} · {new Date(item.completedAt).toLocaleTimeString()}
+                </p>
+              ))
+            )}
+            <div className="flex flex-wrap gap-2 pt-2">
+              <Link
+                className="rounded-full bg-[var(--color-powder-blue)] px-3 py-1 font-semibold text-[#24577A]"
+                to="/teacher/observers"
+              >
+                Observer QR / Link
+              </Link>
+              <Link
+                className="rounded-full bg-[var(--color-lavender-mist)] px-3 py-1 font-semibold text-[#8062B9]"
+                to="/teacher/awards"
+              >
+                Awards
+              </Link>
+              <Link
+                className="rounded-full bg-[var(--color-aqua-mint)] px-3 py-1 font-semibold text-[#328B77]"
+                to="/teacher/reports"
+              >
+                Reports
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </AppShell>

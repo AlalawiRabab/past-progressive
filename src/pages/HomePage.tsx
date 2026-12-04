@@ -148,6 +148,13 @@ export function HomePage() {
           <p>Principal: {DEFAULT_SCHOOL_META.principalNameAr}</p>
         </div>
       </section>
+
+      <p
+        className="mt-4 text-center text-[11px] font-semibold tracking-wide text-[var(--color-text-muted)]"
+        data-testid="build-id"
+      >
+        Build {__APP_BUILD_ID__} · {__APP_BUILD_BRANCH__}
+      </p>
     </AppShell>
   )
 }

@@ -1,22 +1,18 @@
-# Implementation Plan — English Detective Agency
+# IMPLEMENTATION_PLAN — V2
 
-## Status Overview
+## Current
 
-| Phase | Status |
-|-------|--------|
-| 1–5 Core portals / pacing / missions | **Done** |
-| 6 Whiteboard realtime | **Done** (verified E2E) |
-| 7 Mirror + presentation | **Done** (verified E2E) |
-| 8 Teacher + observer evaluation | **Done** (verified E2E) |
-| 9 Bell / signals / timers | **Done** (verified E2E) |
-| 10 Leaderboard / clues / mystery | **Done** (verified E2E) |
-| 11 Assessments / analytics | **Done** (verified E2E) |
-| 12 Awards / reports | **Done** (verified E2E) |
-| 13 Security / deploy hardening | **Done** for RLS probes; deploy ops remain owner-side |
+1. ~~Branch + rollback tag~~
+2. ~~ROOT_CAUSE_AUDIT + architecture docs~~
+3. ~~Phase 1 app fixes (mirror stickies, isolation UI, auth recovery, bell, presentation window, reconnect)~~
+4. **You:** run `supabase/APPLY_007_ONLY.sql` on project `sztbmermjwtpvhqyhywz`
+5. Device smoke using `MANUAL_ACCEPTANCE_CHECKLIST_AR.md`
+6. Phase 2 Lesson Content Studio
+7. Phase 3 cross-device automated tests + Pages test deploy
+8. Final Pages replace only after your approval
 
-## Latest verification
+## Non-goals until approval
 
-- Functional E2E: **25/25 Passed**
-- White-screen diagnose: **pass**
-- Login diagnose: Auth `200` to `sztbmermjwtpvhqyhywz`
-- Do not re-run `RUN_ALL` / `004` / `006`
+- Custom domain / CNAME
+- Replacing production Pages prematurely
+- Final educational media without your consent

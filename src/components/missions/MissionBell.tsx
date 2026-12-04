@@ -48,9 +48,10 @@ export function MissionBell({
       }
 
       await stopTeamTimer(sessionId, teamKey).catch(() => undefined)
+      // Soft local feedback only — teacher Command Center owns classroom bell audio.
       playTeamSound(teamKey)
       setCompleted(true)
-      setStatus('Mission Accomplished! Waiting for Teacher Review.')
+      setStatus('Mission Accomplished! Teacher has been notified.')
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Could not ring the bell')
     } finally {

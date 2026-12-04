@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
-import { TEAM_ORDER, TEAM_THEMES } from '../../lib/teams'
+import { ConnectionStatus } from '../../components/ui/ConnectionStatus'
+import { TEAM_ORDER, TEAM_THEMES, type TeamKey } from '../../lib/teams'
 import { DEFAULT_SCHOOL_META } from '../../lib/lesson'
 import { useSessionStore } from '../../store/sessionStore'
 import { SoftTrophy } from '../../components/brand/SoftIllustrations'
@@ -12,13 +13,23 @@ import { usePresentationRealtime } from '../../hooks/usePresentationRealtime'
 import { setPresentationMode, type PresentationMode } from '../../services/presentation'
 import { fetchLeaderboard } from '../../services/scoring'
 import { fetchUnlockedClues } from '../../services/missions'
+import { useLiveMirror } from '../../hooks/useLiveMirror'
 
-const MODES: PresentationMode[] = ['lesson', 'rooms', 'leaderboard', 'qr', 'mystery', 'awards']
+const MODES: PresentationMode[] = [
+  'lesson',
+  'rooms',
+  'whiteboard',
+  'leaderboard',
+  'qr',
+  'mystery',
+  'awards',
+]
 
 export function PresentationPage() {
   const navigate = useNavigate()
   const session = useSessionStore((s) => s.session)
-  const { mode, connected } = usePresentationRealtime(session?.id)
+  const { mode, focusTeam, syncStatus } = usePresentationRealtime(session?.id)
+  const { teams: liveTeams } = useLiveMirror(session?.id)
   const [localMode, setLocalMode] = useState<PresentationMode>('lesson')
   const [hideControls, setHideControls] = useState(false)
   const [scores, setScores] = useState<Array<{ team_key: string; score: number; name: string }>>([])
@@ -46,9 +57,9 @@ export function PresentationPage() {
     setLocalMode(next)
     if (!session) return
     try {
-      await setPresentationMode(session.id, next)
+      await setPresentationMode(session.id, next, focusTeam ? { focusTeam } : {})
     } catch {
-      // presentation table may be empty on first open; keep local mode
+      // keep local mode if first open before row exists
     }
   }
 
@@ -57,10 +68,11 @@ export function PresentationPage() {
       {!hideControls ? (
         <AppShell
           title="Presentation Mode"
-          subtitle={`16:9 · ${connected ? 'Synced' : 'Local'} · Teams screen share`}
+          subtitle="16:9 · Controlled from Command Center · Teams share"
           showConnection={false}
           actions={
             <div className="flex flex-wrap gap-2">
+              <ConnectionStatus status={syncStatus} />
               {MODES.map((item) => (
                 <Button
                   key={item}
@@ -89,6 +101,8 @@ export function PresentationPage() {
             observerUrl={observerDemoUrl}
             scores={scores}
             clues={clues}
+            focusTeam={focusTeam}
+            liveTeams={liveTeams}
           />
         </AppShell>
       ) : (
@@ -106,6 +120,8 @@ export function PresentationPage() {
             observerUrl={observerDemoUrl}
             scores={scores}
             clues={clues}
+            focusTeam={focusTeam}
+            liveTeams={liveTeams}
           />
         </div>
       )}
@@ -119,25 +135,49 @@ function PresentationStage({
   observerUrl,
   scores,
   clues,
+  focusTeam,
+  liveTeams,
 }: {
   mode: PresentationMode
   sessionCode?: string
   observerUrl: string
   scores: Array<{ team_key: string; score: number; name: string }>
   clues: string[]
+  focusTeam: TeamKey | null
+  liveTeams: ReturnType<typeof useLiveMirror>['teams']
 }) {
-  if (mode === 'rooms') {
+  if (mode === 'rooms' || mode === 'whiteboard') {
+    const keys =
+      mode === 'whiteboard' && focusTeam ? [focusTeam] : TEAM_ORDER
     return (
       <div className="aspect-video rounded-[28px] border border-[var(--color-border)] bg-white p-4 shadow-[var(--shadow-soft)]">
-        <div className="grid h-full gap-3 md:grid-cols-2">
-          {TEAM_ORDER.map((key) => (
-            <div key={key} className="rounded-[22px] p-4" style={{ background: TEAM_THEMES[key].background }}>
-              <p className="text-xl font-extrabold" style={{ color: TEAM_THEMES[key].accent }}>
-                {TEAM_THEMES[key].name}
-              </p>
-              <p className="mt-2 text-lg text-[var(--color-text-heading)]">{TEAM_THEMES[key].mission}</p>
-            </div>
-          ))}
+        <div className={`grid h-full gap-3 ${keys.length > 1 ? 'md:grid-cols-2' : ''}`}>
+          {keys.map((key) => {
+            const live = liveTeams.find((t) => t.teamKey === key)
+            return (
+              <div key={key} className="flex flex-col rounded-[22px] p-4" style={{ background: TEAM_THEMES[key].background }}>
+                <p className="text-xl font-extrabold" style={{ color: TEAM_THEMES[key].accent }}>
+                  {TEAM_THEMES[key].name}
+                </p>
+                <p className="mt-1 text-lg text-[var(--color-text-heading)]">{TEAM_THEMES[key].mission}</p>
+                <div className="mt-3 flex-1 space-y-2 overflow-y-auto rounded-[16px] bg-white/90 p-3">
+                  {(live?.boardItems ?? []).length === 0 ? (
+                    <p className="text-sm text-[var(--color-text-muted)]">Live stickies appear here.</p>
+                  ) : (
+                    (live?.boardItems ?? []).map((item) => (
+                      <p
+                        key={item.id}
+                        className="rounded-[12px] bg-[#FFF3BF] px-3 py-2 text-base font-semibold"
+                        data-testid="presentation-sticky"
+                      >
+                        {item.text}
+                      </p>
+                    ))
+                  )}
+                </div>
+              </div>
+            )
+          })}
         </div>
       </div>
     )
@@ -172,7 +212,7 @@ function PresentationStage({
   if (mode === 'qr') {
     return (
       <div className="flex aspect-video flex-col items-center justify-center gap-4 rounded-[28px] border border-[var(--color-border)] bg-white p-8 shadow-[var(--shadow-soft)]">
-        <h2 className="text-4xl font-extrabold">Observers' Evaluation</h2>
+        <h2 className="text-4xl font-extrabold">Observers&apos; Evaluation</h2>
         <QRCodeSVG value={observerUrl} size={220} />
         <p className="text-lg text-[var(--color-text-secondary)]">Scan to join securely</p>
       </div>

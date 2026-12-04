@@ -1,36 +1,41 @@
-# Functional Status Matrix — English Detective Agency
+# Functional Status Matrix — English Detective Agency (V2 Reengineering)
 
-Generated: 2026-12-03
+Generated: 2026-12-03  
+Branch: `reengineering/v2-realtime-content`  
+Rollback: `release-pages-v1`
 
-## Latest headed functional E2E
+## Readiness verdict
 
-**Passed=25 Failed=0 Total=25** (session `UPCHJV`)
+**Not Ready for live lesson** until:
 
-| # | Function | Result |
-|---|----------|--------|
-| 1 | Teacher login (storageState) | **Passed** |
-| 2/3 | Student join + team distribution | **Passed** |
-| 3a | Create session | **Passed** |
-| 3b | Whiteboard auto-ensure | **Passed** |
-| 4 | Command Center Next / stages | **Passed** |
-| 5/6 | Concurrent whiteboard + teacher view | **Passed** |
-| 7 | Live Mission Mirror + board counts | **Passed** |
-| 8 | Teacher evaluation sidebar | **Passed** |
-| 9 | Observer QR/link | **Passed** |
-| 10 | Mission bell | **Passed** |
-| 11 | Help signals | **Passed** |
-| 12 | Synced timers | **Passed** |
-| 13 | Leaderboard / points | **Passed** |
-| 14 | Clues / mystery presentation | **Passed** |
-| 15 | Pre + self assessments | **Passed** |
-| 16 | Learning impact | **Passed** |
-| 17 | Awards + reports | **Passed** |
-| 18 | Presentation sync | **Passed** |
-| 19 | RLS score hack blocked | **Passed** |
-| 20 | Reload recovery | **Passed** |
+1. Teacher applies `supabase/APPLY_007_ONLY.sql`
+2. Cross-device / Pages test pass
+3. Manual acceptance checklist signed off
 
-## Fixed this cycle
+Prior headed E2E 25/25 is **historical only** — it did **not** prove multi-device classroom sync.
 
-- Login FormData / Playwright desync
-- White screen: Realtime channel reuse after `subscribe()`
-- Mirror + leaderboard E2E waits
+## Phase 1 code status
+
+| Area | Status | Notes |
+|------|--------|-------|
+| Root-cause audit docs | Passed | `ROOT_CAUSE_AUDIT.md` |
+| Git rollback tag + branch | Passed | `release-pages-v1` |
+| Live sticky text on teacher mirror | Passed (code) | Requires Manual Verification on devices |
+| Student whiteboard UI isolation | Passed (code) | One team section only |
+| Student auth reuse / membership restore | Passed (code) | |
+| Teacher completion bell + Enable Sounds | Passed (code) | Event-id dedupe |
+| Help signal DB acknowledge | Passed (code) | |
+| Presentation window + whiteboard mode | Passed (code) | Partial vs full stage catalog |
+| Sync status / reconnect refetch | Passed (code) | |
+| RLS team isolation + server locks | Requires Manual Verification | Apply APPLY_007 |
+| Lesson Content Studio UI | Passed (code) | Needs APPLY_008 + manual verify |
+| Content draft/publish/media APIs | Requires Manual Verification | After APPLY_008 |
+| Cross-device automated suite | Not Tested | Phase 3 |
+| Production Pages replace | Blocked | Wait for manual OK |
+
+## Evidence still required
+
+- Real phone ↔ laptop sticky sync latency measurement
+- API attempt to read another team’s items after APPLY_007 → denied/empty
+- Bell once per event after refresh
+- Locked board INSERT failure via API

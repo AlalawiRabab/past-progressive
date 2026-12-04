@@ -25,7 +25,7 @@ const navItems = [
   { to: '/teacher/presentation', label: 'Presentation Mode', icon: Presentation },
   { to: '/teacher/observers', label: 'Observer Evaluation', icon: QrCode },
   { to: '/teacher/students', label: 'Students & Teams', icon: Users },
-  { to: '/teacher/settings', label: 'Lesson Settings', icon: Settings },
+  { to: '/teacher/content-studio', label: 'Lesson Content Studio', icon: Settings },
 ]
 
 export function TeacherDashboardPage() {

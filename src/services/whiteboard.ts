@@ -65,14 +65,21 @@ export async function loadTeamsMap(sessionId: string) {
   return byKey
 }
 
-export async function fetchWhiteboardItems(sessionId: string) {
+export async function fetchWhiteboardItems(
+  sessionId: string,
+  options?: { teamId?: string },
+) {
   const supabase = getSupabase()
-  const { data, error } = await supabase
+  let query = supabase
     .from('whiteboard_items')
     .select('*')
     .eq('session_id', sessionId)
     .eq('status', 'active')
     .order('created_at', { ascending: true })
+  if (options?.teamId) {
+    query = query.eq('team_id', options.teamId)
+  }
+  const { data, error } = await query
   if (error) throw error
   return (data ?? []) as WhiteboardItemRow[]
 }

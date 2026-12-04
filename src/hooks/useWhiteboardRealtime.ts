@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { tryGetSupabase } from '../lib/supabase'
 import { createUniqueChannel, safeRemoveChannel } from '../lib/realtime'
+import { syncStatusFromRealtime, type SyncStatus } from '../lib/syncStatus'
 import type { TeamKey } from '../lib/teams'
 import {
   addStickyCard,
@@ -13,14 +14,27 @@ import {
   deleteStickyCard,
 } from '../services/whiteboard'
 
-export function useWhiteboardRealtime(sessionId?: string) {
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'pending' | 'failed' | 'locked'
+
+export function useWhiteboardRealtime(
+  sessionId?: string,
+  options?: { teamKey?: TeamKey | null; teacherView?: boolean },
+) {
   const [items, setItems] = useState<WhiteboardItemRow[]>([])
   const [whiteboardId, setWhiteboardId] = useState<string | null>(null)
   const [teams, setTeams] = useState<Record<string, { id: string; name: string }>>({})
   const [locks, setLocks] = useState<Partial<Record<TeamKey, boolean>>>({})
-  const [connected, setConnected] = useState(false)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('offline')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
+  const refreshRef = useRef<() => Promise<void>>(async () => undefined)
+
+  const teamFilterId = useMemo(() => {
+    if (options?.teacherView || !options?.teamKey) return undefined
+    return teams[options.teamKey]?.id
+  }, [options?.teacherView, options?.teamKey, teams])
 
   const teamIdToKey = useMemo(() => {
     const map = new Map<string, TeamKey>()
@@ -33,24 +47,34 @@ export function useWhiteboardRealtime(sessionId?: string) {
   const refresh = useCallback(async () => {
     if (!sessionId) return
     setLoading(true)
+    setSyncStatus((prev) => (prev === 'live' ? 'synchronizing' : 'connecting'))
     setError(null)
     try {
       const id = await ensureWhiteboard(sessionId)
       setWhiteboardId(id)
-      const [teamMap, rows, sectionLocks] = await Promise.all([
-        loadTeamsMap(sessionId),
-        fetchWhiteboardItems(sessionId),
+      const teamMap = await loadTeamsMap(sessionId)
+      setTeams(teamMap)
+      const scopedTeamId =
+        options?.teacherView || !options?.teamKey ? undefined : teamMap[options.teamKey]?.id
+      const [rows, sectionLocks] = await Promise.all([
+        fetchWhiteboardItems(sessionId, scopedTeamId ? { teamId: scopedTeamId } : undefined),
         fetchSectionLocks(sessionId),
       ])
-      setTeams(teamMap)
       setItems(rows)
       setLocks(sectionLocks)
+      setLastSyncedAt(new Date().toISOString())
+      setSaveStatus('saved')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Whiteboard sync failed')
+      setSyncStatus('error')
     } finally {
       setLoading(false)
     }
-  }, [sessionId])
+  }, [sessionId, options?.teacherView, options?.teamKey])
+
+  useEffect(() => {
+    refreshRef.current = refresh
+  }, [refresh])
 
   useEffect(() => {
     void refresh()
@@ -58,7 +82,10 @@ export function useWhiteboardRealtime(sessionId?: string) {
 
   useEffect(() => {
     const supabase = tryGetSupabase()
-    if (!sessionId || !supabase) return
+    if (!sessionId || !supabase) {
+      setSyncStatus('offline')
+      return
+    }
 
     let active = true
     const channel = createUniqueChannel(supabase, `whiteboard:${sessionId}`)
@@ -72,12 +99,13 @@ export function useWhiteboardRealtime(sessionId?: string) {
         },
         (payload) => {
           const row = payload.new as WhiteboardItemRow | undefined
-          const old = payload.old as { id?: string } | undefined
+          const old = payload.old as { id?: string; team_id?: string } | undefined
           if (payload.eventType === 'DELETE' && old?.id) {
             setItems((prev) => prev.filter((item) => item.id !== old.id))
             return
           }
           if (!row?.id) return
+          if (teamFilterId && row.team_id !== teamFilterId) return
           if (row.status !== 'active') {
             setItems((prev) => prev.filter((item) => item.id !== row.id))
             return
@@ -89,6 +117,7 @@ export function useWhiteboardRealtime(sessionId?: string) {
             next[index] = row
             return next
           })
+          setLastSyncedAt(new Date().toISOString())
         },
       )
       .on(
@@ -99,37 +128,69 @@ export function useWhiteboardRealtime(sessionId?: string) {
         },
       )
       .subscribe((status) => {
-        if (active) setConnected(status === 'SUBSCRIBED')
+        if (!active) return
+        setSyncStatus(syncStatusFromRealtime(status))
+        if (status === 'SUBSCRIBED') {
+          void refreshRef.current()
+        }
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          void refreshRef.current()
+        }
       })
+
+    const onOnline = () => {
+      setSyncStatus('reconnecting')
+      void refreshRef.current()
+    }
+    window.addEventListener('online', onOnline)
 
     return () => {
       active = false
+      window.removeEventListener('online', onOnline)
       void safeRemoveChannel(supabase, channel)
     }
-  }, [sessionId])
+  }, [sessionId, teamFilterId])
 
   async function addCard(teamKey: TeamKey, text: string, authorId?: string | null) {
     if (!sessionId || !whiteboardId) throw new Error('Whiteboard not ready')
     const team = teams[teamKey]
     if (!team) throw new Error('Team missing')
-    if (locks[teamKey]) throw new Error('This section is locked')
+    if (locks[teamKey]) {
+      setSaveStatus('locked')
+      throw new Error('This section is locked by the teacher')
+    }
+    setSaveStatus('saving')
     const count = items.filter((item) => item.team_id === team.id).length
-    const created = await addStickyCard({
-      sessionId,
-      whiteboardId,
-      teamId: team.id,
-      authorId,
-      text,
-      x: 8 + (count % 4) * 18,
-      y: 12 + Math.floor(count / 4) * 16,
-    })
-    setItems((prev) => (prev.some((item) => item.id === created.id) ? prev : [...prev, created]))
-    return created
+    try {
+      const created = await addStickyCard({
+        sessionId,
+        whiteboardId,
+        teamId: team.id,
+        authorId,
+        text,
+        x: 8 + (count % 4) * 18,
+        y: 12 + Math.floor(count / 4) * 16,
+      })
+      setItems((prev) => (prev.some((item) => item.id === created.id) ? prev : [...prev, created]))
+      setSaveStatus('saved')
+      setLastSyncedAt(new Date().toISOString())
+      return created
+    } catch (err) {
+      setSaveStatus('failed')
+      throw err
+    }
   }
 
   async function removeCard(id: string) {
-    await deleteStickyCard(id)
-    setItems((prev) => prev.filter((item) => item.id !== id))
+    setSaveStatus('saving')
+    try {
+      await deleteStickyCard(id)
+      setItems((prev) => prev.filter((item) => item.id !== id))
+      setSaveStatus('saved')
+    } catch (err) {
+      setSaveStatus('failed')
+      throw err
+    }
   }
 
   async function lockSection(teamKey: TeamKey, locked: boolean) {
@@ -142,9 +203,12 @@ export function useWhiteboardRealtime(sessionId?: string) {
     items,
     teams,
     locks,
-    connected,
+    connected: syncStatus === 'live',
+    syncStatus,
     loading,
     error,
+    saveStatus,
+    lastSyncedAt,
     teamIdToKey,
     refresh,
     addCard,

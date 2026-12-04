@@ -1,25 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { tryGetSupabase } from '../lib/supabase'
 import { createUniqueChannel, safeRemoveChannel } from '../lib/realtime'
+import { syncStatusFromRealtime, type SyncStatus } from '../lib/syncStatus'
 import { fetchLiveTeamStates, type TeamLiveState } from '../services/mirror'
 
 export function useLiveMirror(sessionId?: string) {
   const [teams, setTeams] = useState<TeamLiveState[]>([])
-  const [connected, setConnected] = useState(false)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('offline')
   const [error, setError] = useState<string | null>(null)
   const refreshRef = useRef<() => Promise<void>>(async () => undefined)
 
   const refresh = useCallback(async () => {
     if (!sessionId) return
+    setSyncStatus((prev) => (prev === 'live' ? 'synchronizing' : prev === 'offline' ? 'connecting' : prev))
     try {
       setTeams(await fetchLiveTeamStates(sessionId))
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Mirror sync failed')
+      setSyncStatus('error')
     }
   }, [sessionId])
 
-  refreshRef.current = refresh
+  useEffect(() => {
+    refreshRef.current = refresh
+  }, [refresh])
 
   useEffect(() => {
     void refresh()
@@ -27,7 +32,10 @@ export function useLiveMirror(sessionId?: string) {
 
   useEffect(() => {
     const supabase = tryGetSupabase()
-    if (!sessionId || !supabase) return
+    if (!sessionId || !supabase) {
+      setSyncStatus('offline')
+      return
+    }
 
     let active = true
     const onChange = () => {
@@ -66,15 +74,37 @@ export function useLiveMirror(sessionId?: string) {
         { event: '*', schema: 'public', table: 'whiteboard_items', filter: `session_id=eq.${sessionId}` },
         onChange,
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'whiteboard_sections' },
+        onChange,
+      )
       .subscribe((status) => {
-        if (active) setConnected(status === 'SUBSCRIBED')
+        if (!active) return
+        setSyncStatus(syncStatusFromRealtime(status))
+        if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          void refreshRef.current()
+        }
       })
+
+    const onOnline = () => {
+      setSyncStatus('reconnecting')
+      void refreshRef.current()
+    }
+    window.addEventListener('online', onOnline)
 
     return () => {
       active = false
+      window.removeEventListener('online', onOnline)
       void safeRemoveChannel(supabase, channel)
     }
   }, [sessionId])
 
-  return { teams, connected, error, refresh }
+  return {
+    teams,
+    connected: syncStatus === 'live',
+    syncStatus,
+    error,
+    refresh,
+  }
 }

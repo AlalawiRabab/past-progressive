@@ -25,7 +25,9 @@ export function useTimersRealtime(sessionId?: string) {
     }
   }, [sessionId])
 
-  refreshRef.current = refresh
+  useEffect(() => {
+    refreshRef.current = refresh
+  }, [refresh])
 
   useEffect(() => {
     void refresh()
@@ -56,11 +58,21 @@ export function useTimersRealtime(sessionId?: string) {
         },
       )
       .subscribe((status) => {
-        if (active) setConnected(status === 'SUBSCRIBED')
+        if (!active) return
+        setConnected(status === 'SUBSCRIBED')
+        if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          void refreshRef.current()
+        }
       })
+
+    const onOnline = () => {
+      void refreshRef.current()
+    }
+    window.addEventListener('online', onOnline)
 
     return () => {
       active = false
+      window.removeEventListener('online', onOnline)
       void safeRemoveChannel(supabase, channel)
     }
   }, [sessionId])

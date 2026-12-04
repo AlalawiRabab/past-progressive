@@ -9,6 +9,7 @@ import { isSupabaseConfigured, tryGetSupabase } from '../../lib/supabase'
 import { useSessionStore } from '../../store/sessionStore'
 import { TeamBadge } from '../../components/teams/TeamBadge'
 import type { LessonStageId, SessionStatus } from '../../lib/lesson'
+import { ensureAnonymousStudentAuth } from '../../services/studentSession'
 
 export function StudentJoinPage() {
   const navigate = useNavigate()
@@ -34,19 +35,8 @@ export function StudentJoinPage() {
       const supabase = tryGetSupabase()!
       const code = joinCode.trim().toUpperCase()
 
-      // Authenticate first so RLS helpers and participant insert work.
-      const { data: authData, error: anonError } = await supabase.auth.signInAnonymously({
-        options: {
-          data: {
-            role: 'student',
-            display_name: name.trim(),
-          },
-        },
-      })
-      if (anonError) throw anonError
-
-      const userId = authData.user?.id
-      if (!userId) throw new Error('Could not create anonymous student session.')
+      // Reuse existing anon auth on refresh / re-join so membership stays bound to auth.uid().
+      const userId = await ensureAnonymousStudentAuth(name.trim())
 
       const { data: sessionRows, error: sessionError } = await supabase.rpc(
         'get_session_by_join_code',
@@ -66,20 +56,53 @@ export function StudentJoinPage() {
       const teamRow = teamList.find((team) => team.team_key === teamKey)
       if (!teamRow) throw new Error('Team is not available for this session.')
 
-      const { data: participant, error: participantError } = await supabase
+      const { data: existing } = await supabase
         .from('session_participants')
-        .insert({
-          session_id: sessionRow.id,
-          team_id: teamRow.id,
-          user_id: userId,
-          display_name: name.trim(),
-          role: 'student',
-          is_online: true,
-        })
         .select('*')
-        .single()
+        .eq('session_id', sessionRow.id)
+        .eq('user_id', userId)
+        .eq('role', 'student')
+        .maybeSingle()
 
-      if (participantError) throw participantError
+      let participant = existing
+      if (existing) {
+        // Keep original team unless teacher later moves the student; refresh membership online flag.
+        const { data: updated, error: updateError } = await supabase
+          .from('session_participants')
+          .update({
+            display_name: name.trim(),
+            is_online: true,
+            last_seen_at: new Date().toISOString(),
+          })
+          .eq('id', existing.id)
+          .select('*')
+          .single()
+        if (updateError) throw updateError
+        participant = updated
+      } else {
+        const { data: inserted, error: participantError } = await supabase
+          .from('session_participants')
+          .insert({
+            session_id: sessionRow.id,
+            team_id: teamRow.id,
+            user_id: userId,
+            display_name: name.trim(),
+            role: 'student',
+            is_online: true,
+          })
+          .select('*')
+          .single()
+        if (participantError) throw participantError
+        participant = inserted
+      }
+
+      if (!participant) throw new Error('Could not join session')
+
+      let resolvedTeamKey = teamKey
+      if (participant.team_id) {
+        const matched = teamList.find((team) => team.id === participant!.team_id)
+        if (matched?.team_key) resolvedTeamKey = matched.team_key as TeamKey
+      }
 
       setSession({
         id: sessionRow.id,
@@ -93,7 +116,7 @@ export function StudentJoinPage() {
         id: participant.id,
         displayName: participant.display_name,
         role: 'student',
-        teamKey,
+        teamKey: resolvedTeamKey,
       })
 
       navigate('/student/lobby')
@@ -111,7 +134,7 @@ export function StudentJoinPage() {
           <CardHeader>
             <CardTitle>Join the Detective Agency</CardTitle>
             <p className="text-sm text-[var(--color-text-secondary)]">
-              No email required. Your teacher will confirm your team if needed.
+              No email required. Your membership stays with this device after refresh.
             </p>
           </CardHeader>
           <CardContent>
@@ -166,7 +189,7 @@ export function StudentJoinPage() {
                 </p>
               ) : null}
               <Button type="submit" className="w-full" disabled={loading}>
-                {loading ? 'Joining…' : 'Enter Waiting Lobby'}
+                {loading ? 'Joining…' : 'Join Team Workspace'}
               </Button>
             </form>
             <p className="mt-4 text-center text-sm text-[var(--color-text-muted)]">

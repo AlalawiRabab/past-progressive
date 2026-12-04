@@ -23,7 +23,7 @@ export function LiveMirrorPage() {
   const [hideNames, setHideNames] = useState(true)
   const [selectedTeam, setSelectedTeam] = useState<TeamKey>(TEAM_ORDER[0])
 
-  const { teams, connected, error, refresh } = useLiveMirror(session?.id)
+  const { teams, syncStatus, error, refresh } = useLiveMirror(session?.id)
   const { timers } = useTimersRealtime(session?.id)
 
   const visible = (frozen ? frozenTeams : teams).filter((team) =>
@@ -49,7 +49,7 @@ export function LiveMirrorPage() {
       subtitle={frozen ? 'Display frozen (students continue working)' : 'Live updates enabled'}
       actions={
         <div className="flex flex-wrap gap-2">
-          <ConnectionStatus online={connected} />
+          <ConnectionStatus status={syncStatus} />
           <Button size="sm" variant="secondary" onClick={() => setFocusTeam('all')}>
             Quad View
           </Button>
@@ -129,7 +129,30 @@ export function LiveMirrorPage() {
                     </p>
                   ) : null}
                   <div className="rounded-[14px] border border-[var(--color-border)] p-3 text-sm">
-                    <p className="font-semibold">Latest team output</p>
+                    <p className="font-semibold">Live whiteboard stickies</p>
+                    {(teamState.boardItems ?? []).length === 0 ? (
+                      <p className="mt-1 text-[var(--color-text-muted)]">No cards yet.</p>
+                    ) : (
+                      <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+                        {teamState.boardItems.map((item) => (
+                          <li
+                            key={item.id}
+                            className="rounded-[10px] bg-[#FFF3BF] px-2 py-1 text-sm"
+                            data-testid="mirror-sticky"
+                          >
+                            {item.text}
+                            {item.authorName && !hideNames ? (
+                              <span className="ml-1 text-[10px] text-[var(--color-text-muted)]">
+                                · {item.authorName}
+                              </span>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div className="rounded-[14px] border border-[var(--color-border)] p-3 text-sm">
+                    <p className="font-semibold">Latest mission submission</p>
                     {teamState.submission ? (
                       <pre className="mt-1 whitespace-pre-wrap text-[var(--color-text-secondary)]">
                         {JSON.stringify(teamState.submission.content, null, 2)}
