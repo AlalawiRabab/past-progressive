@@ -27,7 +27,11 @@ jobs:
         run: npm ci
       - name: Typecheck & Build
         env:
-          VITE_BASE_PATH: /past-progressive/
+          # Override via repo Actions variable VITE_BASE_PATH for the isolated test site.
+          # Production repo leaves this unset → /past-progressive/
+          VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || '/past-progressive/' }}
+          VITE_BUILD_ID: ${{ github.sha }}
+          VITE_BUILD_BRANCH: ${{ github.ref_name }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
