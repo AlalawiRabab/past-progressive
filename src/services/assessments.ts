@@ -262,6 +262,26 @@ export async function fetchLearningImpact(sessionId: string) {
   const growth =
     paired.length > 0 ? paired.reduce((a, b) => a + b, 0) / paired.length : null
 
+  const nameById = new Map(students.map((s) => [s.id as string, s.display_name as string]))
+  const needsSupportIds = postRows
+    .filter((r) => Number(r.percent) < 60)
+    .map((r) => r.participant_id as string)
+
+  const pairedRows = students
+    .map((s) => {
+      const a = preRows.find((r) => r.participant_id === s.id)
+      const b = postRows.find((r) => r.participant_id === s.id)
+      if (typeof a?.percent !== 'number' || typeof b?.percent !== 'number') return null
+      return {
+        participantId: s.id as string,
+        displayName: (s.display_name as string) || 'Unnamed student',
+        pre: a.percent as number,
+        post: b.percent as number,
+        growth: (b.percent as number) - (a.percent as number),
+      }
+    })
+    .filter((v): v is NonNullable<typeof v> => v !== null)
+
   return {
     registered: students.length,
     online: students.filter((s) => s.is_online).length,
@@ -274,8 +294,9 @@ export async function fetchLearningImpact(sessionId: string) {
     teams: teams.data ?? [],
     submissions: (submissions.data ?? []).length,
     boardItems: (board.data ?? []).length,
-    needsSupport: postRows
-      .filter((r) => Number(r.percent) < 60)
-      .map((r) => r.participant_id as string),
+    needsSupport: needsSupportIds,
+    needsSupportNames: needsSupportIds.map((id) => nameById.get(id) || id),
+    pairedStudents: pairedRows,
+    matchedParticipants: pairedRows.length,
   }
 }

@@ -88,6 +88,41 @@ export function LearningImpactPage() {
                 value={data.growth == null ? '—' : `${data.growth.toFixed(1)} pp`}
               />
               <Metric label="Need support" value={data.needsSupport.length} />
+              <Metric label="Matched students" value={data.matchedParticipants ?? 0} />
+            </CardContent>
+          </Card>
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle>Students needing support (teacher private)</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm">
+              {(data.needsSupportNames ?? []).length === 0 ? (
+                <p className="text-[var(--color-text-muted)]">No Data Yet</p>
+              ) : (
+                <ul className="list-disc space-y-1 pl-5">
+                  {(data.needsSupportNames ?? []).map((name) => (
+                    <li key={name}>{name}</li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle>Paired pre → post (real names)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {(data.pairedStudents ?? []).length === 0 ? (
+                <p className="text-[var(--color-text-muted)]">No Data Yet</p>
+              ) : (
+                (data.pairedStudents ?? []).map((row) => (
+                  <p key={row.participantId}>
+                    <strong>{row.displayName}</strong> · pre {row.pre.toFixed(0)}% → post{' '}
+                    {row.post.toFixed(0)}% ({row.growth >= 0 ? '+' : ''}
+                    {row.growth.toFixed(1)} pp)
+                  </p>
+                ))
+              )}
             </CardContent>
           </Card>
           <Card className="lg:col-span-2">

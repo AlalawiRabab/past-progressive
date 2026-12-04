@@ -104,7 +104,11 @@ export function StudentJoinPage() {
         if (matched?.team_key) resolvedTeamKey = matched.team_key as TeamKey
       }
 
-      setSession(mapSessionRowToLocal(sessionRow as LessonSessionRow))
+      // RPC omits settings/live revision — reload full row after membership exists.
+      const full = await loadSessionById(sessionRow.id as string)
+      setSession(
+        mapSessionRowToLocal((full ?? sessionRow) as LessonSessionRow),
+      )
       setParticipant({
         id: participant.id,
         displayName: participant.display_name,

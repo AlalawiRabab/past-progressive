@@ -27,7 +27,7 @@ export interface LessonContentVersion {
 
 export interface LessonMediaRow {
   id: string
-  kind: 'image' | 'video' | 'audio'
+  kind: 'image' | 'video' | 'audio' | 'document'
   title: string
   alt_text: string | null
   storage_path: string | null
@@ -35,6 +35,14 @@ export interface LessonMediaRow {
   mime_type: string | null
   size_bytes: number | null
   created_at: string
+}
+
+export interface PresentationSlideDraft {
+  id: string
+  title: string
+  url: string
+  mimeType?: string | null
+  mediaId?: string
 }
 
 function isMissingRelation(error: { message?: string; code?: string } | null) {
@@ -157,7 +165,7 @@ export async function addExternalMedia(input: {
   return data as LessonMediaRow
 }
 
-export async function uploadMediaFile(file: File, kind: 'image' | 'video' | 'audio') {
+export async function uploadMediaFile(file: File, kind: 'image' | 'video' | 'audio' | 'document') {
   const supabase = getSupabase()
   const {
     data: { user },
@@ -191,6 +199,19 @@ export async function uploadMediaFile(file: File, kind: 'image' | 'video' | 'aud
     })
     .select('*')
     .single()
-  if (error) throw error
+  if (error) {
+    if (/kind|check|document/i.test(error.message)) {
+      throw new Error('APPLY_010_REQUIRED')
+    }
+    throw error
+  }
   return data as LessonMediaRow
+}
+
+export function mediaPublicUrl(row: Pick<LessonMediaRow, 'storage_path' | 'external_url'>) {
+  if (row.external_url) return row.external_url
+  if (!row.storage_path) return null
+  const supabase = getSupabase()
+  const { data } = supabase.storage.from('lesson-media').getPublicUrl(row.storage_path)
+  return data.publicUrl || null
 }

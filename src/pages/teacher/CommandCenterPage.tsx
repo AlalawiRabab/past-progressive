@@ -30,7 +30,9 @@ import { activityTypeForStage, stageTitle } from '../../lib/liveLesson'
 import { TeacherEvaluationSidebar } from '../../components/evaluation/TeacherEvaluationSidebar'
 import { TimerControls } from '../../components/timers/TimerControls'
 import { LiveAssessmentWorkspace } from '../../components/teacher/LiveAssessmentWorkspace'
+import { SlideController } from '../../components/teacher/SlideController'
 import { StudentLivePreview } from '../../components/teacher/StudentLivePreview'
+import { TeamDiscussionPanel } from '../../components/missions/TeamDiscussionPanel'
 import { useLiveMirror } from '../../hooks/useLiveMirror'
 import { useSessionRealtime } from '../../hooks/useSessionRealtime'
 import { useStageAcknowledgements } from '../../hooks/useStageAcknowledgements'
@@ -41,6 +43,7 @@ import { tryGetSupabase } from '../../lib/supabase'
 import { ErrorBoundary } from '../../components/system/ErrorBoundary'
 import { useCompletionBell } from '../../hooks/useCompletionBell'
 import { setPresentationMode, type PresentationMode } from '../../services/presentation'
+import { fetchLearningImpact } from '../../services/assessments'
 import { setSectionLock } from '../../services/whiteboard'
 
 export function CommandCenterPage() {
@@ -54,6 +57,7 @@ export function CommandCenterPage() {
 function CommandCenterInner() {
   const navigate = useNavigate()
   const session = useSessionStore((s) => s.session)
+  const participant = useSessionStore((s) => s.participant)
   const setStage = useSessionStore((s) => s.setStage)
   const setSession = useSessionStore((s) => s.setSession)
   const [soundsEnabled, setSoundsEnabled] = useState(false)
@@ -254,6 +258,23 @@ function CommandCenterInner() {
     }
   }
 
+  async function pushLearningImpact() {
+    if (!session) return
+    try {
+      const impact = await fetchLearningImpact(session.id)
+      await setPresentationMode(session.id, 'impact', {
+        preAvg: impact.preAvg,
+        postAvg: impact.postAvg,
+        growth: impact.growth,
+        registered: impact.registered,
+        masteryPost: impact.masteryPost,
+      })
+      setNote('Presentation → aggregate Learning Impact (no individual grades)')
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Could not load learning impact')
+    }
+  }
+
   async function lockTeamBoard(teamKey: TeamKey, locked: boolean) {
     if (!session) return
     try {
@@ -385,6 +406,24 @@ function CommandCenterInner() {
           </div>
         ) : null}
 
+        <div className="mb-4">
+          <SlideController sessionId={session.id} />
+        </div>
+
+        {(activityType === 'team_mission' || activityType === 'team_whiteboard') && (
+          <div className="mb-4">
+            <TeamDiscussionPanel
+              sessionId={session.id}
+              teamKey={selectedTeam}
+              teamId={liveTeams.find((t) => t.teamKey === selectedTeam)?.teamId}
+              teamIdsByKey={Object.fromEntries(liveTeams.map((t) => [t.teamKey, t.teamId]))}
+              displayName={participant?.displayName || session.teacherName || 'Teacher'}
+              senderRole="teacher"
+              teacherView
+            />
+          </div>
+        )}
+
         <div
           className="mb-4 flex flex-wrap items-center gap-2 rounded-[20px] border border-[var(--color-border)] bg-white/80 p-2 shadow-sm"
           data-testid="command-quick-bar"
@@ -468,6 +507,12 @@ function CommandCenterInner() {
             onClick={() => void pushPresentation('whiteboard', selectedTeam)}
           >
             Show Board
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => void pushLearningImpact()}>
+            Show Learning Impact
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void pushPresentation('hidden')}>
+            Hide Presentation
           </Button>
           <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/mirror')}>
             Live Mirror

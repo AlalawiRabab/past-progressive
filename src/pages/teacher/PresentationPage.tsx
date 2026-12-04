@@ -19,24 +19,28 @@ import { useLiveMirror } from '../../hooks/useLiveMirror'
 
 const MODES: PresentationMode[] = [
   'lesson',
+  'slides',
   'rooms',
   'whiteboard',
   'leaderboard',
+  'impact',
   'qr',
   'mystery',
   'awards',
+  'hidden',
 ]
 
 export function PresentationPage() {
   const navigate = useNavigate()
   const session = useSessionStore((s) => s.session)
   const { syncStatus: sessionSync } = useSessionRealtime(session?.id)
-  const { mode, focusTeam, syncStatus } = usePresentationRealtime(session?.id)
+  const { mode, focusTeam, payload, syncStatus } = usePresentationRealtime(session?.id)
   const { teams: liveTeams } = useLiveMirror(session?.id)
   const [localMode, setLocalMode] = useState<PresentationMode>('lesson')
   const [hideControls, setHideControls] = useState(false)
   const [scores, setScores] = useState<Array<{ team_key: string; score: number; name: string }>>([])
   const [clues, setClues] = useState<string[]>([])
+  const showStudentNames = payload.showStudentNames !== false
 
   useEffect(() => {
     setLocalMode(mode)
@@ -60,10 +64,19 @@ export function PresentationPage() {
     setLocalMode(next)
     if (!session) return
     try {
-      await setPresentationMode(session.id, next, focusTeam ? { focusTeam } : {})
+      await setPresentationMode(session.id, next, {
+        ...(focusTeam ? { focusTeam } : {}),
+        showStudentNames,
+      })
     } catch {
       // keep local mode if first open before row exists
     }
+  }
+
+  async function toggleNames() {
+    if (!session) return
+    const next = !showStudentNames
+    await setPresentationMode(session.id, localMode, { showStudentNames: next })
   }
 
   return (
@@ -86,6 +99,9 @@ export function PresentationPage() {
                   {item}
                 </Button>
               ))}
+              <Button size="sm" variant="secondary" onClick={() => void toggleNames()}>
+                {showStudentNames ? 'Hide Student Names' : 'Show Student Names'}
+              </Button>
               <Button size="sm" variant="ghost" onClick={() => setHideControls(true)}>
                 Hide Controls
               </Button>
@@ -107,6 +123,8 @@ export function PresentationPage() {
             clues={clues}
             focusTeam={focusTeam}
             liveTeams={liveTeams}
+            payload={payload}
+            showStudentNames={showStudentNames}
           />
         </AppShell>
       ) : (
@@ -127,6 +145,8 @@ export function PresentationPage() {
             clues={clues}
             focusTeam={focusTeam}
             liveTeams={liveTeams}
+            payload={payload}
+            showStudentNames={showStudentNames}
           />
         </div>
       )}
@@ -143,6 +163,8 @@ function PresentationStage({
   clues,
   focusTeam,
   liveTeams,
+  payload,
+  showStudentNames,
 }: {
   mode: PresentationMode
   sessionCode?: string
@@ -152,7 +174,70 @@ function PresentationStage({
   clues: string[]
   focusTeam: TeamKey | null
   liveTeams: ReturnType<typeof useLiveMirror>['teams']
+  payload: Record<string, unknown>
+  showStudentNames: boolean
 }) {
+  if (mode === 'hidden') {
+    return (
+      <div className="flex aspect-video items-center justify-center rounded-[28px] bg-[#1b1b1b] text-2xl font-bold text-white">
+        Presentation hidden
+      </div>
+    )
+  }
+
+  if (mode === 'slides') {
+    const slides = (Array.isArray(payload.slides) ? payload.slides : []) as Array<{
+      id: string
+      title: string
+      url: string
+      mimeType?: string | null
+    }>
+    const slideIndex = Number(payload.slideIndex ?? 0)
+    const slide = slides[Math.min(Math.max(0, slideIndex), Math.max(0, slides.length - 1))]
+    return (
+      <div className="flex aspect-video flex-col rounded-[28px] border border-[var(--color-border)] bg-black p-3 shadow-[var(--shadow-soft)]">
+        {slide ? (
+          slide.mimeType === 'application/pdf' || /\.pdf$/i.test(slide.url) ? (
+            <iframe title={slide.title} src={slide.url} className="h-full w-full rounded-[20px] bg-white" />
+          ) : (
+            <img src={slide.url} alt={slide.title} className="h-full w-full rounded-[20px] object-contain" />
+          )
+        ) : (
+          <p className="m-auto text-xl text-white">Waiting for slides from Command Center…</p>
+        )}
+      </div>
+    )
+  }
+
+  if (mode === 'impact') {
+    const pre = payload.preAvg
+    const post = payload.postAvg
+    const growth = payload.growth
+    return (
+      <div className="aspect-video rounded-[28px] border border-[var(--color-border)] bg-white p-8 shadow-[var(--shadow-soft)]">
+        <h2 className="text-4xl font-extrabold text-[var(--color-text-heading)]">Learning Impact</h2>
+        <p className="mt-2 text-lg text-[var(--color-text-secondary)]">
+          Aggregate results only — no individual grades or wrong answers.
+        </p>
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <div className="rounded-[22px] bg-[var(--color-cream)] p-5 text-center">
+            <p className="text-sm font-bold uppercase tracking-wide text-[var(--color-text-muted)]">Pre average</p>
+            <p className="text-4xl font-extrabold">{typeof pre === 'number' ? `${pre.toFixed(0)}%` : '—'}</p>
+          </div>
+          <div className="rounded-[22px] bg-[var(--color-cream)] p-5 text-center">
+            <p className="text-sm font-bold uppercase tracking-wide text-[var(--color-text-muted)]">Post average</p>
+            <p className="text-4xl font-extrabold">{typeof post === 'number' ? `${post.toFixed(0)}%` : '—'}</p>
+          </div>
+          <div className="rounded-[22px] bg-[var(--color-cream)] p-5 text-center">
+            <p className="text-sm font-bold uppercase tracking-wide text-[var(--color-text-muted)]">Growth</p>
+            <p className="text-4xl font-extrabold">
+              {typeof growth === 'number' ? `${growth.toFixed(1)} pp` : '—'}
+            </p>
+          </div>
+        </div>
+      </div>
+    )
+  }
   if (mode === 'rooms' || mode === 'whiteboard') {
     const keys =
       mode === 'whiteboard' && focusTeam ? [focusTeam] : TEAM_ORDER
@@ -167,6 +252,11 @@ function PresentationStage({
                   {TEAM_THEMES[key].name}
                 </p>
                 <p className="mt-1 text-lg text-[var(--color-text-heading)]">{TEAM_THEMES[key].mission}</p>
+                {showStudentNames && (live?.memberNames?.length ?? 0) > 0 ? (
+                  <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                    {live?.memberNames.join(', ')}
+                  </p>
+                ) : null}
                 <div className="mt-3 flex-1 space-y-2 overflow-y-auto rounded-[16px] bg-white/90 p-3">
                   {(live?.boardItems ?? []).length === 0 ? (
                     <p className="text-sm text-[var(--color-text-muted)]">Live stickies appear here.</p>
@@ -178,6 +268,7 @@ function PresentationStage({
                         data-testid="presentation-sticky"
                       >
                         {item.text}
+                        {/* Public board: text only — never correctness or personal grades */}
                       </p>
                     ))
                   )}
@@ -207,7 +298,10 @@ function PresentationStage({
                   color: TEAM_THEMES[row.team_key as keyof typeof TEAM_THEMES]?.accent,
                 }}
               >
-                #{index + 1} {row.name} · {row.score}
+                #{index + 1} {row.name}
+                {/* Team score only — never individual student grades */}
+                {' · '}
+                {row.score}
               </div>
             ),
           )}

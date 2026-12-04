@@ -26,6 +26,7 @@ type StudioTab =
   | 'clues'
   | 'assessments'
   | 'media'
+  | 'presentation'
   | 'preview'
 
 const TABS: Array<{ id: StudioTab; labelAr: string }> = [
@@ -36,6 +37,7 @@ const TABS: Array<{ id: StudioTab; labelAr: string }> = [
   { id: 'clues', labelAr: 'الأدلة واللغز' },
   { id: 'assessments', labelAr: 'التقويم' },
   { id: 'media', labelAr: 'الصور والفيديو' },
+  { id: 'presentation', labelAr: 'العرض التقديمي' },
   { id: 'preview', labelAr: 'معاينة ونشر' },
 ]
 
@@ -153,7 +155,7 @@ export function ContentStudioPage() {
     patchDraft({ missions })
   }
 
-  async function onUpload(file: File | null, kind: 'image' | 'video') {
+  async function onUpload(file: File | null, kind: 'image' | 'video' | 'document') {
     if (!file) return
     setBusy(true)
     try {
@@ -162,7 +164,13 @@ export function ContentStudioPage() {
       setNote(`تم رفع الملف: ${row.title}`)
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Upload failed'
-      setError(message === 'APPLY_008_REQUIRED' ? 'طبّقي APPLY_008_ONLY.sql أولًا.' : message)
+      setError(
+        message === 'APPLY_008_REQUIRED'
+          ? 'طبّقي APPLY_008_ONLY.sql أولًا.'
+          : message === 'APPLY_010_REQUIRED'
+            ? 'طبّقي APPLY_010_ONLY.sql لرفع ملفات PDF/الشرائح.'
+            : message,
+      )
     } finally {
       setBusy(false)
     }
@@ -571,6 +579,55 @@ export function ContentStudioPage() {
                         {item.storage_path ? ` · ${item.storage_path}` : ''}
                       </li>
                     ))
+                  )}
+                </ul>
+              </div>
+            ) : null}
+
+            {tab === 'presentation' ? (
+              <div className="space-y-4">
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Presentation Studio: ارفعي صور الشرائح (PNG/JPEG/WebP) أو PDF. لملفات PPTX صدّريها من
+                  PowerPoint إلى PDF أو صور ثم ارفعيها هنا. التحكم الحي من Command Center → Slide Controller.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <label className="rounded-[14px] border border-[var(--color-border)] bg-white px-3 py-2 text-sm font-semibold">
+                    رفع شرائح صور
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      multiple
+                      onChange={(e) => {
+                        const files = e.target.files
+                        if (!files) return
+                        void (async () => {
+                          for (const file of Array.from(files)) await onUpload(file, 'image')
+                        })()
+                      }}
+                    />
+                  </label>
+                  <label className="rounded-[14px] border border-[var(--color-border)] bg-white px-3 py-2 text-sm font-semibold">
+                    رفع PDF
+                    <input
+                      type="file"
+                      accept="application/pdf"
+                      className="hidden"
+                      onChange={(e) => void onUpload(e.target.files?.[0] ?? null, 'document')}
+                    />
+                  </label>
+                </div>
+                <ul className="space-y-2">
+                  {media.filter((m) => m.kind === 'image' || m.kind === 'document').length === 0 ? (
+                    <li className="text-sm text-[var(--color-text-muted)]">لا توجد شرائح بعد.</li>
+                  ) : (
+                    media
+                      .filter((m) => m.kind === 'image' || m.kind === 'document')
+                      .map((item) => (
+                        <li key={item.id} className="rounded-[14px] border border-[var(--color-border)] px-3 py-2 text-sm">
+                          <strong>{item.kind}</strong> · {item.title}
+                        </li>
+                      ))
                   )}
                 </ul>
               </div>

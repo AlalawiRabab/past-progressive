@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Ca
 import { ConnectionStatus } from '../../components/ui/ConnectionStatus'
 import { TeamBadge } from '../../components/teams/TeamBadge'
 import { MissionBell } from '../../components/missions/MissionBell'
+import { TeamDiscussionPanel } from '../../components/missions/TeamDiscussionPanel'
 import { TeamSignalsBar } from '../../components/missions/TeamSignalsBar'
 import { TimeMachine } from '../../components/lesson/TimeMachine'
 import { GrammarCode } from '../../components/lesson/GrammarCode'
@@ -425,6 +426,14 @@ function TeamMissionActivity({ closed }: { closed: boolean }) {
           {status ? <p className="text-sm text-[var(--color-text-secondary)]">{status}</p> : null}
         </CardContent>
       </Card>
+
+      <TeamDiscussionPanel
+        sessionId={session.id}
+        teamKey={participant.teamKey!}
+        teamId={teamId}
+        displayName={participant.displayName}
+        senderRole="student"
+      />
 
       <div className="grid gap-4">
         <TeamSignalsBar teamKey={participant.teamKey!} sessionId={session.id} />
