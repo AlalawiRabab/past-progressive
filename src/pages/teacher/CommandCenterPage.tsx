@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Pause,
   Play,
-  Presentation,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -29,7 +28,10 @@ import {
 import { activityTypeForStage, stageTitle } from '../../lib/liveLesson'
 import { TeacherEvaluationSidebar } from '../../components/evaluation/TeacherEvaluationSidebar'
 import { TimerControls } from '../../components/timers/TimerControls'
-import { LiveAssessmentWorkspace } from '../../components/teacher/LiveAssessmentWorkspace'
+import {
+  LiveAssessmentWorkspace,
+  type TeacherViewMode,
+} from '../../components/teacher/LiveAssessmentWorkspace'
 import { SlideController } from '../../components/teacher/SlideController'
 import { StudentLivePreview } from '../../components/teacher/StudentLivePreview'
 import { TeamDiscussionPanel } from '../../components/missions/TeamDiscussionPanel'
@@ -43,7 +45,6 @@ import { tryGetSupabase } from '../../lib/supabase'
 import { ErrorBoundary } from '../../components/system/ErrorBoundary'
 import { useCompletionBell } from '../../hooks/useCompletionBell'
 import { setPresentationMode, type PresentationMode } from '../../services/presentation'
-import { fetchLearningImpact } from '../../services/assessments'
 import { setSectionLock } from '../../services/whiteboard'
 
 export function CommandCenterPage() {
@@ -63,6 +64,7 @@ function CommandCenterInner() {
   const [soundsEnabled, setSoundsEnabled] = useState(false)
   const [selectedTeam, setSelectedTeam] = useState(TEAM_ORDER[0])
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [teacherViewMode, setTeacherViewMode] = useState<TeacherViewMode>('share')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [persistReady, setPersistReady] = useState(() => useSessionStore.persist.hasHydrated())
@@ -243,35 +245,13 @@ function CommandCenterInner() {
     setNote(`Responded: ${response}`)
   }
 
-  function openPresentationWindow() {
-    const url = `${window.location.origin}${import.meta.env.BASE_URL || '/'}#/teacher/presentation`
-    window.open(url, 'eda-presentation', 'noopener,noreferrer,width=1280,height=720')
-  }
-
   async function pushPresentation(mode: PresentationMode, focusTeam?: TeamKey) {
     if (!session) return
     try {
       await setPresentationMode(session.id, mode, focusTeam ? { focusTeam } : {})
-      setNote(`Presentation → ${mode}${focusTeam ? ` (${TEAM_THEMES[focusTeam].name})` : ''}`)
+      setNote(`View → ${mode}${focusTeam ? ` (${TEAM_THEMES[focusTeam].name})` : ''}`)
     } catch (err) {
-      setNote(err instanceof Error ? err.message : 'Could not update presentation')
-    }
-  }
-
-  async function pushLearningImpact() {
-    if (!session) return
-    try {
-      const impact = await fetchLearningImpact(session.id)
-      await setPresentationMode(session.id, 'impact', {
-        preAvg: impact.preAvg,
-        postAvg: impact.postAvg,
-        growth: impact.growth,
-        registered: impact.registered,
-        masteryPost: impact.masteryPost,
-      })
-      setNote('Presentation → aggregate Learning Impact (no individual grades)')
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : 'Could not load learning impact')
+      setNote(err instanceof Error ? err.message : 'Could not update view')
     }
   }
 
@@ -288,8 +268,8 @@ function CommandCenterInner() {
   return (
     <div className="min-h-dvh">
       <AppShell
-        title="Live Teaching Studio"
-        subtitle={`Code ${session.joinCode} · ${stageTitle(session.currentStage)}`}
+        title="Teacher Live Classroom"
+        subtitle={`Code ${session.joinCode} · ${stageTitle(session.currentStage)} · Q${(session.questionIndex ?? 0) + 1}`}
         showConnection={false}
         actions={
           <div className="flex items-center gap-2">
@@ -304,10 +284,6 @@ function CommandCenterInner() {
                       : mirrorSync
               }
             />
-            <Button variant="secondary" size="sm" onClick={openPresentationWindow}>
-              <Presentation className="h-4 w-4" />
-              Open Presentation
-            </Button>
             <Button
               variant={soundsEnabled ? 'primary' : 'secondary'}
               size="sm"
@@ -378,52 +354,6 @@ function CommandCenterInner() {
           </CardContent>
         </Card>
 
-        <div className="mb-4 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-          <StudentLivePreview
-            stage={session.currentStage}
-            stageRevision={session.stageRevision}
-            questionIndex={session.questionIndex ?? 0}
-            focusAck={ackRows[0] ?? null}
-            teamKey={selectedTeam}
-          />
-          <details className="rounded-[24px] border border-[var(--color-border)] bg-white/80 p-4">
-            <summary className="cursor-pointer text-sm font-extrabold text-[var(--color-text-heading)]">
-              Timers (secondary)
-            </summary>
-            <div className="mt-3">
-              <TimerControls sessionId={session.id} />
-            </div>
-          </details>
-        </div>
-
-        {isAssessment ? (
-          <div className="mb-4">
-            <LiveAssessmentWorkspace
-              sessionId={session.id}
-              assessmentType={activityType === 'post_assessment' ? 'post' : 'pre'}
-              questionIndex={session.questionIndex ?? 0}
-            />
-          </div>
-        ) : null}
-
-        <div className="mb-4">
-          <SlideController sessionId={session.id} />
-        </div>
-
-        {(activityType === 'team_mission' || activityType === 'team_whiteboard') && (
-          <div className="mb-4">
-            <TeamDiscussionPanel
-              sessionId={session.id}
-              teamKey={selectedTeam}
-              teamId={liveTeams.find((t) => t.teamKey === selectedTeam)?.teamId}
-              teamIdsByKey={Object.fromEntries(liveTeams.map((t) => [t.teamKey, t.teamId]))}
-              displayName={participant?.displayName || session.teacherName || 'Teacher'}
-              senderRole="teacher"
-              teacherView
-            />
-          </div>
-        )}
-
         <div
           className="mb-4 flex flex-wrap items-center gap-2 rounded-[20px] border border-[var(--color-border)] bg-white/80 p-2 shadow-sm"
           data-testid="command-quick-bar"
@@ -487,43 +417,54 @@ function CommandCenterInner() {
           >
             Resync
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void pushPresentation('lesson')}
-          >
-            Show Welcome
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void pushPresentation('rooms')}
-          >
-            Show All Teams
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void pushPresentation('whiteboard', selectedTeam)}
-          >
-            Show Board
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => void pushLearningImpact()}>
-            Show Learning Impact
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => void pushPresentation('hidden')}>
-            Hide Presentation
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/mirror')}>
-            Live Mirror
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/teacher/whiteboard')}>
-            Whiteboard
-          </Button>
           <Button variant="ghost" size="sm" onClick={() => setSidebarOpen((v) => !v)}>
             {sidebarOpen ? 'Hide Evaluation' : 'Show Evaluation'}
           </Button>
         </div>
+
+        {isAssessment ? (
+          <div className="mb-4">
+            <LiveAssessmentWorkspace
+              sessionId={session.id}
+              assessmentType={activityType === 'post_assessment' ? 'post' : 'pre'}
+              viewMode={teacherViewMode}
+              onViewModeChange={setTeacherViewMode}
+            />
+          </div>
+        ) : (
+          <div className="mb-4 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+            <StudentLivePreview
+              stage={session.currentStage}
+              stageRevision={session.stageRevision}
+              questionIndex={session.questionIndex ?? 0}
+              focusAck={ackRows[0] ?? null}
+              teamKey={selectedTeam}
+            />
+            <details className="rounded-[24px] border border-[var(--color-border)] bg-white/80 p-4">
+              <summary className="cursor-pointer text-sm font-extrabold text-[var(--color-text-heading)]">
+                Timers / Slides (secondary)
+              </summary>
+              <div className="mt-3 space-y-3">
+                <TimerControls sessionId={session.id} />
+                <SlideController sessionId={session.id} />
+              </div>
+            </details>
+          </div>
+        )}
+
+        {(activityType === 'team_mission' || activityType === 'team_whiteboard') && (
+          <div className="mb-4">
+            <TeamDiscussionPanel
+              sessionId={session.id}
+              teamKey={selectedTeam}
+              teamId={liveTeams.find((t) => t.teamKey === selectedTeam)?.teamId}
+              teamIdsByKey={Object.fromEntries(liveTeams.map((t) => [t.teamKey, t.teamId]))}
+              displayName={participant?.displayName || session.teacherName || 'Teacher'}
+              senderRole="teacher"
+              teacherView
+            />
+          </div>
+        )}
 
         {completionAlert ? (
           <div
@@ -581,7 +522,8 @@ function CommandCenterInner() {
           </p>
         ) : null}
 
-        <div className={`grid gap-4 ${sidebarOpen ? 'xl:grid-cols-[1fr_320px]' : ''}`}>
+        <div className={`grid gap-4 ${sidebarOpen && !isAssessment ? 'xl:grid-cols-[1fr_320px]' : ''}`}>
+          {!isAssessment ? (
           <div className="grid gap-4 md:grid-cols-2" data-testid="live-mission-mirror">
             {TEAM_ORDER.map((teamKey) => {
               const team = TEAM_THEMES[teamKey]
@@ -724,8 +666,9 @@ function CommandCenterInner() {
               )
             })}
           </div>
+          ) : null}
 
-          {sidebarOpen ? (
+          {sidebarOpen && !isAssessment ? (
             <TeacherEvaluationSidebar
               teamKey={selectedTeam}
               onTeamChange={setSelectedTeam}

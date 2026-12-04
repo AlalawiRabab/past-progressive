@@ -129,6 +129,7 @@ async function bumpLiveSettings(
 }
 
 export async function setSessionStage(sessionId: string, stage: string) {
+  const isAssessment = stage === 'memory_check' || stage === 'final_assessment'
   return bumpLiveSettings(
     sessionId,
     { current_stage: stage, status: 'active' },
@@ -137,7 +138,9 @@ export async function setSessionStage(sessionId: string, stage: string) {
       activityType: stage,
       activityClosed: false,
       whiteboardOpen: stage === 'mission_rooms' || stage === 'live_whiteboard',
-      assessmentOpen: stage === 'memory_check' || stage === 'final_assessment',
+      assessmentOpen: isAssessment,
+      // Teacher-paced assessment always starts at question 0 when entering the stage.
+      ...(isAssessment ? { questionIndex: 0, questionRevision: 1 } : {}),
     },
   )
 }

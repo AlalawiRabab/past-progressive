@@ -253,6 +253,7 @@ function AssessmentEmbed({ type }: { type: 'pre' | 'post' }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <QuestionRenderer
+          key={`${type}-${question.id}-${questionIndex}`}
           question={question}
           index={questionIndex}
           total={PRE_POST_QUESTIONS.length}
@@ -260,6 +261,9 @@ function AssessmentEmbed({ type }: { type: 'pre' | 'post' }) {
           closed={closed}
           onChange={(value) => void onAnswerChange(value)}
         />
+        <p className="text-[10px] text-[var(--color-text-muted)]" data-testid="student-question-index">
+          Live question {questionIndex + 1} / {PRE_POST_QUESTIONS.length}
+        </p>
         {saveStatus ? (
           <p className="text-xs text-[var(--color-text-muted)]" data-testid="answer-save-status">
             {saveStatus}
