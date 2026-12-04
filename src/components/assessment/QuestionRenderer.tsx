@@ -10,6 +10,8 @@ export function QuestionRenderer({
   readOnly = false,
   showModelAnswer = false,
   closed = false,
+  size = 'default',
+  hideMeta = false,
 }: {
   question: BankQuestion
   index: number
@@ -19,33 +21,46 @@ export function QuestionRenderer({
   readOnly?: boolean
   showModelAnswer?: boolean
   closed?: boolean
+  size?: 'default' | 'classroom'
+  hideMeta?: boolean
 }) {
   const disabled = readOnly || closed
+  const classroom = size === 'classroom'
 
   return (
-    <div className="space-y-3" data-testid="question-renderer">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[#8062B9]">
-        <span>
-          Question {index + 1} / {total}
-        </span>
-        <span>
-          {question.points} pt · {question.skill.replaceAll('_', ' ')}
-        </span>
-      </div>
-      <p className="break-words text-lg font-extrabold text-[var(--color-text-heading)]">
+    <div className={cn('space-y-3', classroom && 'space-y-5')} data-testid="question-renderer">
+      {!hideMeta ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[#8062B9]">
+          <span>
+            Question {index + 1} / {total}
+          </span>
+          <span>
+            {question.points} pt · {question.skill.replaceAll('_', ' ')}
+          </span>
+        </div>
+      ) : null}
+      <p
+        className={cn(
+          'break-words font-extrabold leading-snug text-[var(--color-text-heading)]',
+          classroom ? 'text-[26px] sm:text-[28px]' : 'text-lg',
+        )}
+      >
         {question.prompt}
       </p>
 
       {question.writing ? (
         <textarea
-          className="min-h-28 w-full max-w-full rounded-[16px] border border-[var(--color-border)] bg-white p-3 text-sm"
+          className={cn(
+            'min-h-28 w-full max-w-full rounded-[16px] border border-[var(--color-border)] bg-white p-3',
+            classroom ? 'text-[20px]' : 'text-sm',
+          )}
           value={value ?? ''}
           disabled={disabled}
           onChange={(e) => onChange?.(e.target.value)}
           placeholder="Write your sentence…"
         />
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className={cn('flex flex-col', classroom ? 'gap-3' : 'gap-2')}>
           {question.options.map((option) => {
             const selected = value === option
             return (
@@ -55,7 +70,8 @@ export function QuestionRenderer({
                 disabled={disabled}
                 data-testid={`option-${option}`}
                 className={cn(
-                  'rounded-[16px] border px-3 py-2.5 text-left text-sm font-semibold transition',
+                  'rounded-[16px] border text-left font-semibold transition',
+                  classroom ? 'px-4 py-3.5 text-[20px] sm:text-[22px]' : 'px-3 py-2.5 text-sm',
                   selected
                     ? 'border-[#8062B9] bg-[var(--color-lavender-mist)] text-[var(--color-text-heading)]'
                     : 'border-[var(--color-border)] bg-white text-[var(--color-text-primary)]',

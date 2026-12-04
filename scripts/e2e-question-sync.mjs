@@ -127,24 +127,27 @@ async function main() {
     await teacher.waitForFunction(
       () => {
         const rows = [...document.querySelectorAll('[data-testid="live-student-answer-row"]')]
-        return rows.some((r) => /Layla Sync/i.test(r.textContent || '') && /was/i.test(r.textContent || ''))
+        return rows.some((r) => {
+          const nameOk = /Layla Sync/i.test(r.textContent || '')
+          const mark = r.getAttribute('data-mark')
+          return nameOk && (mark === 'correct' || mark === 'incorrect' || mark === 'answered')
+        })
       },
       null,
       { timeout: 20000 },
     )
     const answerMs = Date.now() - tAnswer
-    const rowText = await teacher
-      .locator('[data-testid="live-student-answer-row"]', { hasText: 'Layla Sync' })
-      .first()
-      .innerText()
+    const row = teacher.locator('[data-testid="live-student-answer-row"]', { hasText: 'Layla Sync' }).first()
+    const rowText = await row.innerText()
+    const mark = await row.getAttribute('data-mark')
     log(
-      '4. Teacher sees name + answer + grade',
-      /Layla Sync/i.test(rowText) && /was/i.test(rowText),
-      `${answerMs}ms · ${rowText.slice(0, 120)}`,
+      '4. Teacher sees name + mark',
+      /Layla Sync/i.test(rowText) && Boolean(mark && mark !== 'waiting'),
+      `${answerMs}ms · mark=${mark} · ${rowText.slice(0, 80)}`,
     )
 
-    const analytics = await teacher.locator('text=/Answered|Submitted|Correct/i').first().innerText().catch(() => '')
-    log('5. Analytics visible', Boolean(analytics), analytics)
+    const qNum = await teacher.getByTestId('teacher-question-number').innerText().catch(() => '')
+    log('5. Question chrome visible', /Question/i.test(qNum), qNum)
 
     const tNext = Date.now()
     await teacher.getByTestId('next-question').click()

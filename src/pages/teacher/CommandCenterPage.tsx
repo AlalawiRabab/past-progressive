@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
-import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card'
+import { Card, CardContent } from '../../components/ui/Card'
 import { ConnectionStatus } from '../../components/ui/ConnectionStatus'
 import { TeamBadge } from '../../components/teams/TeamBadge'
 import { DEFAULT_LESSON_STAGES } from '../../lib/lesson'
@@ -38,7 +38,7 @@ import { TeamDiscussionPanel } from '../../components/missions/TeamDiscussionPan
 import { useLiveMirror } from '../../hooks/useLiveMirror'
 import { useSessionRealtime } from '../../hooks/useSessionRealtime'
 import { useStageAcknowledgements } from '../../hooks/useStageAcknowledgements'
-import { unlockAudio, playTeamSound } from '../../lib/audio'
+import { unlockAudio } from '../../lib/audio'
 import { formatTimer } from '../../services/timers'
 import { useTimersRealtime } from '../../hooks/useTimersRealtime'
 import { tryGetSupabase } from '../../lib/supabase'
@@ -63,34 +63,38 @@ function CommandCenterInner() {
   const setSession = useSessionStore((s) => s.setSession)
   const [soundsEnabled, setSoundsEnabled] = useState(false)
   const [selectedTeam, setSelectedTeam] = useState(TEAM_ORDER[0])
-  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [teacherViewMode, setTeacherViewMode] = useState<TeacherViewMode>('share')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [persistReady, setPersistReady] = useState(() => useSessionStore.persist.hasHydrated())
   const [hydrating, setHydrating] = useState(!session)
 
-  const {
-    syncStatus: sessionSync,
-    lastSyncAt,
-    lastLatencyMs,
-    refresh: resyncSession,
-  } = useSessionRealtime(session?.id)
+  const { syncStatus: sessionSync, refresh: resyncSession } = useSessionRealtime(session?.id)
   const { teams: liveTeams, syncStatus: mirrorSync } = useLiveMirror(session?.id)
   const { timers } = useTimersRealtime(session?.id)
-  const {
-    rows: ackRows,
-    syncedCount,
-    connectedCount,
-    totalStudents,
-  } = useStageAcknowledgements(session?.id, session?.currentStage, session?.stageRevision)
-  const { latest: completionAlert, history: completionHistory, dismiss } = useCompletionBell(
+  const { rows: ackRows, syncedCount, totalStudents } = useStageAcknowledgements(
     session?.id,
-    soundsEnabled,
+    session?.currentStage,
+    session?.stageRevision,
   )
+  const { latest: completionAlert, dismiss } = useCompletionBell(session?.id, soundsEnabled)
   const activityType = activityTypeForStage(session?.currentStage)
   const isAssessment =
     activityType === 'pre_assessment' || activityType === 'post_assessment'
+  const isTeamStage =
+    activityType === 'team_mission' ||
+    activityType === 'team_whiteboard' ||
+    activityType === 'clue_mystery'
+  const isGrammar = activityType === 'grammar'
+  const isResults =
+    activityType === 'celebration' ||
+    activityType === 'self_assessment' ||
+    activityType === 'objectives'
+  const isIntro =
+    activityType === 'story' ||
+    activityType === 'welcome' ||
+    activityType === 'waiting' ||
+    activityType === 'paused'
 
   useEffect(() => {
     if (useSessionStore.persist.hasHydrated()) {
@@ -132,14 +136,10 @@ function CommandCenterInner() {
     () => liveTeams.reduce((sum, t) => sum + t.memberNames.length, 0),
     [liveTeams],
   )
-  const onlineCount = useMemo(
-    () => liveTeams.reduce((sum, t) => sum + t.onlineCount, 0),
-    [liveTeams],
-  )
 
   if (!persistReady || !session) {
     return (
-      <AppShell title="Command Center">
+      <AppShell title="Teacher Live Classroom">
         <Card>
           <CardContent className="space-y-3 pt-5" data-testid="command-empty-state">
             <p>
@@ -168,7 +168,7 @@ function CommandCenterInner() {
       const mapped = mapSessionRowToLocal(updated)
       setStage(next.id)
       setSession(mapped)
-      setNote(`Students → ${next.title} (rev ${mapped.stageRevision ?? 0})`)
+      setNote(`Students → ${next.title}`)
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'Could not change stage')
     } finally {
@@ -184,7 +184,7 @@ function CommandCenterInner() {
       const first = DEFAULT_LESSON_STAGES[0]?.id ?? 'secret_mission'
       const updated = await startLesson(session.id, first)
       setSession(mapSessionRowToLocal(updated))
-      setNote('Lesson started — students leave waiting automatically')
+      setNote('Lesson started')
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'Could not start lesson')
     } finally {
@@ -213,19 +213,8 @@ function CommandCenterInner() {
       const next = !session.activityClosed
       const updated = await setActivityClosed(session.id, next)
       setSession(mapSessionRowToLocal(updated))
-      setNote(next ? 'Activity closed for students' : 'Activity reopened for students')
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'Could not update activity lock')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleResync() {
-    setBusy(true)
-    try {
-      await resyncSession()
-      setNote('Resynced live lesson state (answers preserved)')
     } finally {
       setBusy(false)
     }
@@ -249,7 +238,6 @@ function CommandCenterInner() {
     if (!session) return
     try {
       await setPresentationMode(session.id, mode, focusTeam ? { focusTeam } : {})
-      setNote(`View → ${mode}${focusTeam ? ` (${TEAM_THEMES[focusTeam].name})` : ''}`)
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'Could not update view')
     }
@@ -259,31 +247,97 @@ function CommandCenterInner() {
     if (!session) return
     try {
       await setSectionLock(session.id, teamKey, locked)
-      setNote(`${TEAM_THEMES[teamKey].name}: ${locked ? 'Locked' : 'Opened'}`)
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'Could not update lock')
     }
+  }
+
+  const syncBadge = (
+    <ConnectionStatus
+      status={
+        sessionSync === 'live' && mirrorSync === 'live'
+          ? 'live'
+          : sessionSync === 'synchronizing' || mirrorSync === 'synchronizing'
+            ? 'synchronizing'
+            : sessionSync !== 'live'
+              ? sessionSync
+              : mirrorSync
+      }
+    />
+  )
+
+  const stageNav = (
+    <div className="flex items-center gap-1">
+      {session.status === 'waiting' || session.status === 'draft' ? (
+        <Button size="sm" data-testid="start-lesson" disabled={busy} onClick={() => void handleStartLesson()}>
+          <Play className="h-4 w-4" /> Start
+        </Button>
+      ) : null}
+      <Button
+        variant="ghost"
+        size="sm"
+        data-testid="stage-prev"
+        aria-label="Previous stage"
+        disabled={busy || stageIndex <= 0 || session.status === 'waiting'}
+        onClick={() => void moveStage(-1)}
+      >
+        <ChevronLeft className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        data-testid="stage-next"
+        aria-label="Next stage"
+        disabled={
+          busy || stageIndex >= DEFAULT_LESSON_STAGES.length - 1 || session.status === 'waiting'
+        }
+        onClick={() => void moveStage(1)}
+      >
+        <ChevronRight className="h-4 w-4" />
+      </Button>
+    </div>
+  )
+
+  // ── Assessment: question + marks only (replaces entire stage chrome) ──
+  if (isAssessment) {
+    return (
+      <div className="min-h-dvh">
+        <AppShell
+          title="Teacher Live Classroom"
+          subtitle={`Code ${session.joinCode}`}
+          showConnection={false}
+          dense
+          actions={
+            <div className="flex items-center gap-2">
+              {syncBadge}
+              {stageNav}
+            </div>
+          }
+        >
+          <div data-testid="live-lesson-status" className="sr-only">
+            {stageTitle(session.currentStage)}
+          </div>
+          <LiveAssessmentWorkspace
+            sessionId={session.id}
+            assessmentType={activityType === 'post_assessment' ? 'post' : 'pre'}
+            viewMode={teacherViewMode}
+            onViewModeChange={setTeacherViewMode}
+            activityTitle={stageTitle(session.currentStage)}
+          />
+        </AppShell>
+      </div>
+    )
   }
 
   return (
     <div className="min-h-dvh">
       <AppShell
         title="Teacher Live Classroom"
-        subtitle={`Code ${session.joinCode} · ${stageTitle(session.currentStage)} · Q${(session.questionIndex ?? 0) + 1}`}
+        subtitle={`Code ${session.joinCode} · ${stageTitle(session.currentStage)}`}
         showConnection={false}
         actions={
           <div className="flex items-center gap-2">
-            <ConnectionStatus
-              status={
-                sessionSync === 'live' && mirrorSync === 'live'
-                  ? 'live'
-                  : sessionSync === 'synchronizing' || mirrorSync === 'synchronizing'
-                    ? 'synchronizing'
-                    : sessionSync !== 'live'
-                      ? sessionSync
-                      : mirrorSync
-              }
-            />
+            {syncBadge}
             <Button
               variant={soundsEnabled ? 'primary' : 'secondary'}
               size="sm"
@@ -291,182 +345,55 @@ function CommandCenterInner() {
               onClick={() => {
                 unlockAudio()
                 setSoundsEnabled(true)
-                setNote('Classroom sounds enabled')
               }}
             >
               <Volume2 className="h-4 w-4" />
-              {soundsEnabled ? 'Sounds On' : 'Enable Sounds'}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setSoundsEnabled(false)}>
+              <VolumeX className="h-4 w-4" />
+            </Button>
+            {stageNav}
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void togglePause()}>
+              {session.status === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => {
-                setSoundsEnabled(false)
-              }}
+              data-testid="close-activity"
+              disabled={busy || session.status === 'waiting'}
+              onClick={() => void toggleActivityClosed()}
             >
-              <VolumeX className="h-4 w-4" />
+              {session.activityClosed ? 'Open' : 'Close'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="resync-lesson"
+              disabled={busy}
+              onClick={() => void resyncSession()}
+            >
+              Resync
             </Button>
           </div>
         }
       >
-        <Card className="mb-4" data-testid="live-lesson-status">
-          <CardContent className="space-y-2 pt-5 text-sm">
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#8062B9]">
-              Live Lesson State
-            </p>
-            <p className="text-lg font-extrabold text-[var(--color-text-heading)]">
-              {stageTitle(session.currentStage)}
-            </p>
-            <p className="text-[var(--color-text-secondary)]">
-              Activity: {activityTypeForStage(session.currentStage).replaceAll('_', ' ')} · Status:{' '}
-              {session.status}
-              {session.activityClosed ? ' · CLOSED' : ' · open'}
-            </p>
-            <p className="text-xs text-[var(--color-text-muted)]">
-              Stage revision {session.stageRevision ?? 0}
-              {lastSyncAt ? ` · Last sync ${new Date(lastSyncAt).toLocaleTimeString()}` : ''}
-              {lastLatencyMs != null ? ` · ~${lastLatencyMs}ms` : ''}
-              {' · '}
-              Session sync: {sessionSync}
-            </p>
-            <p className="text-xs font-semibold text-[var(--color-text-secondary)]" data-testid="stage-ack-summary">
-              Connected {connectedCount}/{totalStudents} · Synced to this stage {syncedCount}/
-              {totalStudents}
-              {totalStudents > 0 && syncedCount < totalStudents ? ' · Waiting for sync' : ''}
-            </p>
-            {ackRows.length > 0 ? (
-              <ul className="max-h-28 space-y-1 overflow-y-auto text-xs text-[var(--color-text-secondary)]">
-                {ackRows.map((row) => (
-                  <li key={row.id}>
-                    <strong>{row.display_name}</strong>
-                    {row.confirmed_stage
-                      ? ` · confirmed ${row.confirmed_stage} rev ${row.confirmed_stage_revision ?? 0}`
-                      : ' · not confirmed yet'}
-                    {row.is_online ? '' : ' · offline'}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-[var(--color-text-muted)]">
-                Stage acknowledgements need APPLY_009 (or students have not joined yet).
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <div
-          className="mb-4 flex flex-wrap items-center gap-2 rounded-[20px] border border-[var(--color-border)] bg-white/80 p-2 shadow-sm"
-          data-testid="command-quick-bar"
-        >
-          <span className="rounded-full bg-[var(--color-cream)] px-3 py-1 text-xs font-bold">
-            Students {joinedCount} · Online {onlineCount} · Synced {syncedCount}
-          </span>
-          {session.status === 'waiting' || session.status === 'draft' ? (
-            <Button
-              size="sm"
-              data-testid="start-lesson"
-              disabled={busy}
-              onClick={() => void handleStartLesson()}
-            >
-              <Play className="h-4 w-4" /> Start Lesson
-            </Button>
-          ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="stage-prev"
-            aria-label="Previous stage"
-            disabled={busy || stageIndex <= 0 || session.status === 'waiting'}
-            onClick={() => void moveStage(-1)}
-          >
-            <ChevronLeft className="h-4 w-4" /> Prev
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="stage-next"
-            aria-label="Next stage"
-            disabled={
-              busy ||
-              stageIndex >= DEFAULT_LESSON_STAGES.length - 1 ||
-              session.status === 'waiting'
-            }
-            onClick={() => void moveStage(1)}
-          >
-            Next <ChevronRight className="h-4 w-4" />
-          </Button>
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void togglePause()}>
-            {session.status === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            {session.status === 'paused' ? 'Resume' : 'Pause'}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="close-activity"
-            disabled={busy || session.status === 'waiting'}
-            onClick={() => void toggleActivityClosed()}
-          >
-            {session.activityClosed ? 'Open Activity' : 'Close Activity'}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid="resync-lesson"
-            disabled={busy}
-            onClick={() => void handleResync()}
-          >
-            Resync
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setSidebarOpen((v) => !v)}>
-            {sidebarOpen ? 'Hide Evaluation' : 'Show Evaluation'}
-          </Button>
+        <div data-testid="live-lesson-status" className="mb-4">
+          <p className="text-[22px] font-extrabold text-[var(--color-text-heading)]">
+            {stageTitle(session.currentStage)}
+          </p>
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            Students {joinedCount}
+            {totalStudents > 0 ? ` · Synced ${syncedCount}/${totalStudents}` : ''}
+          </p>
         </div>
 
-        {isAssessment ? (
-          <div className="mb-4">
-            <LiveAssessmentWorkspace
-              sessionId={session.id}
-              assessmentType={activityType === 'post_assessment' ? 'post' : 'pre'}
-              viewMode={teacherViewMode}
-              onViewModeChange={setTeacherViewMode}
-            />
-          </div>
-        ) : (
-          <div className="mb-4 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <StudentLivePreview
-              stage={session.currentStage}
-              stageRevision={session.stageRevision}
-              questionIndex={session.questionIndex ?? 0}
-              focusAck={ackRows[0] ?? null}
-              teamKey={selectedTeam}
-            />
-            <details className="rounded-[24px] border border-[var(--color-border)] bg-white/80 p-4">
-              <summary className="cursor-pointer text-sm font-extrabold text-[var(--color-text-heading)]">
-                Timers / Slides (secondary)
-              </summary>
-              <div className="mt-3 space-y-3">
-                <TimerControls sessionId={session.id} />
-                <SlideController sessionId={session.id} />
-              </div>
-            </details>
-          </div>
-        )}
+        {note ? (
+          <p className="mb-4 rounded-[16px] bg-[var(--color-info-bg)] px-3 py-2 text-sm text-[#24577A]">
+            {note}
+          </p>
+        ) : null}
 
-        {(activityType === 'team_mission' || activityType === 'team_whiteboard') && (
-          <div className="mb-4">
-            <TeamDiscussionPanel
-              sessionId={session.id}
-              teamKey={selectedTeam}
-              teamId={liveTeams.find((t) => t.teamKey === selectedTeam)?.teamId}
-              teamIdsByKey={Object.fromEntries(liveTeams.map((t) => [t.teamKey, t.teamId]))}
-              displayName={participant?.displayName || session.teacherName || 'Teacher'}
-              senderRole="teacher"
-              teacherView
-            />
-          </div>
-        )}
-
-        {completionAlert ? (
+        {completionAlert && isTeamStage ? (
           <div
             className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border-4 border-[#E8C96A] bg-[#FFFDF8] px-4 py-3"
             data-testid="completion-alert"
@@ -474,15 +401,9 @@ function CommandCenterInner() {
           >
             <div className="flex items-center gap-3">
               <Bell className="h-6 w-6 text-[#B08900]" />
-              <div>
-                <p className="font-extrabold text-[var(--color-text-heading)]">
-                  {TEAM_THEMES[completionAlert.teamKey].name} completed the mission
-                </p>
-                <p className="text-sm text-[var(--color-text-secondary)]">
-                  {new Date(completionAlert.completedAt).toLocaleTimeString()}
-                  {!soundsEnabled ? ' · Enable Sounds to hear the team bell' : ''}
-                </p>
-              </div>
+              <p className="font-extrabold text-[var(--color-text-heading)]">
+                {TEAM_THEMES[completionAlert.teamKey].name} completed the mission
+              </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -495,20 +416,6 @@ function CommandCenterInner() {
               >
                 Open Board
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  if (soundsEnabled) playTeamSound(completionAlert.teamKey)
-                  else {
-                    unlockAudio()
-                    setSoundsEnabled(true)
-                    playTeamSound(completionAlert.teamKey)
-                  }
-                }}
-              >
-                Test Bell
-              </Button>
               <Button size="sm" variant="ghost" onClick={dismiss}>
                 Dismiss
               </Button>
@@ -516,109 +423,132 @@ function CommandCenterInner() {
           </div>
         ) : null}
 
-        {note ? (
-          <p className="mb-4 rounded-[16px] bg-[var(--color-info-bg)] px-3 py-2 text-sm text-[#24577A]">
-            {note}
-          </p>
+        {/* Intro / story */}
+        {isIntro ? (
+          <div className="space-y-4">
+            <StudentLivePreview
+              stage={session.currentStage}
+              stageRevision={session.stageRevision}
+              questionIndex={session.questionIndex ?? 0}
+              focusAck={ackRows[0] ?? null}
+              teamKey={selectedTeam}
+            />
+            <Button data-testid="stage-advance" disabled={busy} onClick={() => void moveStage(1)}>
+              Next <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
         ) : null}
 
-        <div className={`grid gap-4 ${sidebarOpen && !isAssessment ? 'xl:grid-cols-[1fr_320px]' : ''}`}>
-          {!isAssessment ? (
-          <div className="grid gap-4 md:grid-cols-2" data-testid="live-mission-mirror">
-            {TEAM_ORDER.map((teamKey) => {
-              const team = TEAM_THEMES[teamKey]
-              const Icon = team.icon
-              const live = liveTeams.find((t) => t.teamKey === teamKey)
-              const timer = timers.find((t) => t.scope === 'team' && t.team_key === teamKey)
-              return (
-                <div
-                  key={teamKey}
-                  className="rounded-[28px] border border-white/80 p-4 text-left shadow-[var(--shadow-card)]"
-                  style={{
-                    background: team.background,
-                    boxShadow:
-                      live?.completedAt || live?.signal
-                        ? live?.completedAt
-                          ? '0 0 0 4px #E8C96A'
-                          : '0 0 0 4px #F0C674'
-                        : undefined,
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="w-full text-left"
-                    onClick={() => setSelectedTeam(teamKey)}
+        {/* Grammar / explanation + slides */}
+        {isGrammar ? (
+          <div className="space-y-4">
+            <StudentLivePreview
+              stage={session.currentStage}
+              stageRevision={session.stageRevision}
+              questionIndex={session.questionIndex ?? 0}
+              focusAck={ackRows[0] ?? null}
+              teamKey={selectedTeam}
+            />
+            <SlideController sessionId={session.id} />
+            <Button disabled={busy} onClick={() => void moveStage(1)}>
+              Next <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        ) : null}
+
+        {/* Team missions / whiteboards only */}
+        {isTeamStage ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <TimerControls sessionId={session.id} />
+            </div>
+            <TeamDiscussionPanel
+              sessionId={session.id}
+              teamKey={selectedTeam}
+              teamId={liveTeams.find((t) => t.teamKey === selectedTeam)?.teamId}
+              teamIdsByKey={Object.fromEntries(liveTeams.map((t) => [t.teamKey, t.teamId]))}
+              displayName={participant?.displayName || session.teacherName || 'Teacher'}
+              senderRole="teacher"
+              teacherView
+            />
+            <div className="grid gap-4 md:grid-cols-2" data-testid="live-mission-mirror">
+              {TEAM_ORDER.map((teamKey) => {
+                const team = TEAM_THEMES[teamKey]
+                const Icon = team.icon
+                const live = liveTeams.find((t) => t.teamKey === teamKey)
+                const timer = timers.find((t) => t.scope === 'team' && t.team_key === teamKey)
+                return (
+                  <div
+                    key={teamKey}
+                    className="rounded-[28px] border border-white/80 p-4 text-left shadow-[var(--shadow-card)]"
+                    style={{
+                      background: team.background,
+                      boxShadow: live?.completedAt
+                        ? '0 0 0 4px #E8C96A'
+                        : live?.signal
+                          ? '0 0 0 4px #F0C674'
+                          : undefined,
+                    }}
                   >
-                    <div className="mb-3 flex items-center justify-between">
-                      <TeamBadge teamKey={teamKey} />
-                      <Bell className="h-4 w-4" style={{ color: team.accent }} />
-                    </div>
-                    <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white/80">
-                      <Icon className="h-5 w-5" style={{ color: team.accent }} />
-                    </div>
-                    <p className="font-bold text-[var(--color-text-heading)]">{team.mission}</p>
-                    <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                      Online {live?.onlineCount ?? 0} · Board {live?.boardItemCount ?? 0} · Score{' '}
-                      {live?.score ?? 0}
-                      {live?.whiteboardLocked ? ' · Locked' : ''}
-                    </p>
-                    <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                      {(live?.memberNames ?? []).join(', ') || 'No students yet'}
-                    </p>
-                    {timer ? (
-                      <p className="mt-2 text-lg font-extrabold" style={{ color: team.accent }}>
-                        {formatTimer(timer.remaining)}
+                    <button
+                      type="button"
+                      className="w-full text-left"
+                      onClick={() => setSelectedTeam(teamKey)}
+                    >
+                      <div className="mb-3 flex items-center justify-between">
+                        <TeamBadge teamKey={teamKey} />
+                        <Bell className="h-4 w-4" style={{ color: team.accent }} />
+                      </div>
+                      <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white/80">
+                        <Icon className="h-5 w-5" style={{ color: team.accent }} />
+                      </div>
+                      <p className="font-bold text-[var(--color-text-heading)]">{team.mission}</p>
+                      <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                        Online {live?.onlineCount ?? 0} · Board {live?.boardItemCount ?? 0}
+                        {live?.whiteboardLocked ? ' · Locked' : ''}
                       </p>
-                    ) : null}
-                  </button>
-
-                  {live?.submission?.content ? (
-                    <div className="mt-3 rounded-[16px] bg-white/90 p-2">
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--color-text-muted)]">
-                        Mission answer · {live.submission.status}
+                      <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                        {(live?.memberNames ?? []).join(', ') || 'No students yet'}
                       </p>
-                      <p
-                        className="mt-1 break-words text-xs font-medium text-[var(--color-text-heading)]"
-                        data-testid="mirror-submission"
-                      >
-                        {String(
-                          (live.submission.content as { text?: string }).text ??
-                            JSON.stringify(live.submission.content),
-                        )}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  <div className="mt-3 max-h-36 space-y-1 overflow-y-auto rounded-[16px] bg-white/90 p-2">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--color-text-muted)]">
-                      Live board
-                    </p>
-                    {(live?.boardItems ?? []).length === 0 ? (
-                      <p className="text-xs text-[var(--color-text-muted)]">Waiting for stickies…</p>
-                    ) : (
-                      (live?.boardItems ?? []).map((item) => (
-                        <p
-                          key={item.id}
-                          className="rounded-[10px] bg-[#FFF3BF] px-2 py-1 text-xs font-medium text-[var(--color-text-heading)]"
-                          data-testid="mirror-sticky"
-                        >
-                          {item.text || '(empty)'}
-                          {item.authorName ? (
-                            <span className="ml-1 text-[10px] text-[var(--color-text-muted)]">
-                              · {item.authorName}
-                            </span>
-                          ) : null}
+                      {timer ? (
+                        <p className="mt-2 text-lg font-extrabold" style={{ color: team.accent }}>
+                          {formatTimer(timer.remaining)}
                         </p>
-                      ))
-                    )}
-                  </div>
+                      ) : null}
+                    </button>
 
-                  {live?.signal && !live.signal.teacher_response ? (
-                    <div className="mt-2 space-y-1">
-                      <p className="rounded-[12px] bg-white/80 px-2 py-1 text-xs font-semibold">
-                        Help: {live.signal.signal_type}
-                      </p>
-                      <div className="flex flex-wrap gap-1">
+                    {live?.submission?.content ? (
+                      <div className="mt-3 rounded-[16px] bg-white/90 p-2">
+                        <p
+                          className="mt-1 break-words text-xs font-medium text-[var(--color-text-heading)]"
+                          data-testid="mirror-submission"
+                        >
+                          {String(
+                            (live.submission.content as { text?: string }).text ??
+                              JSON.stringify(live.submission.content),
+                          )}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    <div className="mt-3 max-h-36 space-y-1 overflow-y-auto rounded-[16px] bg-white/90 p-2">
+                      {(live?.boardItems ?? []).length === 0 ? (
+                        <p className="text-xs text-[var(--color-text-muted)]">Waiting for stickies…</p>
+                      ) : (
+                        (live?.boardItems ?? []).map((item) => (
+                          <p
+                            key={item.id}
+                            className="rounded-[10px] bg-[#FFF3BF] px-2 py-1 text-xs font-medium text-[var(--color-text-heading)]"
+                            data-testid="mirror-sticky"
+                          >
+                            {item.text || '(empty)'}
+                          </p>
+                        ))
+                      )}
+                    </div>
+
+                    {live?.signal && !live.signal.teacher_response ? (
+                      <div className="mt-2 flex flex-wrap gap-1">
                         {['Acknowledge', 'I Am Coming', 'Please Wait', 'Grant Extra Time'].map(
                           (label) => (
                             <button
@@ -632,71 +562,57 @@ function CommandCenterInner() {
                           ),
                         )}
                       </div>
+                    ) : null}
+
+                    <div className="mt-3 flex flex-wrap gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void lockTeamBoard(teamKey, !(live?.whiteboardLocked))}
+                      >
+                        {live?.whiteboardLocked ? 'Unlock' : 'Lock'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void pushPresentation('whiteboard', teamKey)}
+                      >
+                        Present
+                      </Button>
                     </div>
-                  ) : live?.signal?.teacher_response ? (
-                    <p className="mt-2 text-xs font-semibold text-[#216B45]">
-                      Responded: {live.signal.teacher_response}
-                    </p>
-                  ) : (
-                    <p
-                      className="mt-3 text-xs font-semibold uppercase tracking-wide"
-                      style={{ color: team.accent }}
-                    >
-                      {live?.completedAt ? 'Waiting for teacher review' : 'In progress'}
-                    </p>
-                  )}
-
-                  <div className="mt-3 flex flex-wrap gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void lockTeamBoard(teamKey, !(live?.whiteboardLocked))}
-                    >
-                      {live?.whiteboardLocked ? 'Unlock' : 'Lock'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void pushPresentation('whiteboard', teamKey)}
-                    >
-                      Present
-                    </Button>
                   </div>
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
+            <div className="xl:max-w-sm">
+              <TeacherEvaluationSidebar
+                teamKey={selectedTeam}
+                onTeamChange={setSelectedTeam}
+                sessionId={session.id}
+              />
+            </div>
+            <Button disabled={busy} onClick={() => void moveStage(1)}>
+              Next <ChevronRight className="h-4 w-4" />
+            </Button>
           </div>
-          ) : null}
+        ) : null}
 
-          {sidebarOpen && !isAssessment ? (
-            <TeacherEvaluationSidebar
+        {/* Results / learning impact */}
+        {isResults ? (
+          <div className="space-y-4">
+            <StudentLivePreview
+              stage={session.currentStage}
+              stageRevision={session.stageRevision}
+              questionIndex={session.questionIndex ?? 0}
+              focusAck={ackRows[0] ?? null}
               teamKey={selectedTeam}
-              onTeamChange={setSelectedTeam}
-              sessionId={session.id}
             />
-          ) : null}
-        </div>
-
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle>Completion History</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            {completionHistory.length === 0 ? (
-              <p className="text-[var(--color-text-muted)]">No mission bells yet.</p>
-            ) : (
-              completionHistory.slice(0, 6).map((item) => (
-                <p key={item.id}>
-                  {TEAM_THEMES[item.teamKey].name} · {new Date(item.completedAt).toLocaleTimeString()}
-                </p>
-              ))
-            )}
-            <div className="flex flex-wrap gap-2 pt-2">
+            <div className="flex flex-wrap gap-2">
               <Link
-                className="rounded-full bg-[var(--color-powder-blue)] px-3 py-1 font-semibold text-[#24577A]"
-                to="/teacher/observers"
+                className="rounded-full bg-[var(--color-aqua-mint)] px-3 py-1 font-semibold text-[#328B77]"
+                to="/teacher/reports"
               >
-                Observer QR / Link
+                Learning Impact
               </Link>
               <Link
                 className="rounded-full bg-[var(--color-lavender-mist)] px-3 py-1 font-semibold text-[#8062B9]"
@@ -704,15 +620,28 @@ function CommandCenterInner() {
               >
                 Awards
               </Link>
-              <Link
-                className="rounded-full bg-[var(--color-aqua-mint)] px-3 py-1 font-semibold text-[#328B77]"
-                to="/teacher/reports"
-              >
-                Reports
-              </Link>
             </div>
-          </CardContent>
-        </Card>
+            <Button disabled={busy} onClick={() => void moveStage(1)}>
+              Next <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        ) : null}
+
+        {/* Fallback for any unmapped activity */}
+        {!isIntro && !isGrammar && !isTeamStage && !isResults ? (
+          <div className="space-y-4">
+            <StudentLivePreview
+              stage={session.currentStage}
+              stageRevision={session.stageRevision}
+              questionIndex={session.questionIndex ?? 0}
+              focusAck={ackRows[0] ?? null}
+              teamKey={selectedTeam}
+            />
+            <Button disabled={busy} onClick={() => void moveStage(1)}>
+              Next <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        ) : null}
       </AppShell>
     </div>
   )

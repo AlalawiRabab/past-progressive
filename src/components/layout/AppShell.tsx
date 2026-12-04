@@ -8,12 +8,14 @@ export function AppShell({
   subtitle,
   actions,
   showConnection = true,
+  dense = false,
 }: {
   children: ReactNode
   title?: string
   subtitle?: string
   actions?: ReactNode
   showConnection?: boolean
+  dense?: boolean
 }) {
   return (
     <div className="min-h-dvh w-full max-w-[100vw] overflow-x-clip">
@@ -43,7 +45,13 @@ export function AppShell({
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-3 py-6 sm:px-6 sm:py-8">
+      <main
+        className={
+          dense
+            ? 'mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-3 py-3 sm:px-6'
+            : 'mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-3 py-6 sm:px-6 sm:py-8'
+        }
+      >
         {children}
       </main>
     </div>
