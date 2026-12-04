@@ -5,10 +5,15 @@
 **Test repo:** https://github.com/AlalawiRabab/past-progressive-v2-test  
 **Stable test URL:** https://alalawirabab.github.io/past-progressive-v2-test/
 
-**Commit / Build:** `9480b58` (footer: Build … · main)  
+**Commit / Build:** `7c70752` (footer: Build … · main)  
 **Source branch:** `reengineering/v2-realtime-content`  
 **Supabase:** `sztbmermjwtpvhqyhywz` (unchanged)  
 **Base path:** `/past-progressive-v2-test/` · HashRouter preserved  
+
+### Teacher-led sync (2026-12-04)
+- Root cause: lobby navigated to `/student/live` but the route was missing → students bounced home.
+- Fix: registered `StudentLiveLessonPage`, Start/Next bump `settings.live.stageRevision`, no student Start CTA.
+- Command Center: Start Lesson · Close Activity · Resync · live revision/sync timestamps.
 
 ## Portal links
 
