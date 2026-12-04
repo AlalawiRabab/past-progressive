@@ -20,10 +20,13 @@ import { TEAM_ORDER, TEAM_THEMES, type TeamKey } from '../../lib/teams'
 import { useSessionStore } from '../../store/sessionStore'
 import {
   loadLatestTeacherSession,
+  mapSessionRowToLocal,
+  setActivityClosed,
   setSessionStage,
+  startLesson,
   updateSessionStatus,
 } from '../../services/sessions'
-import type { LessonStageId } from '../../lib/lesson'
+import { activityTypeForStage, stageTitle } from '../../lib/liveLesson'
 import { TeacherEvaluationSidebar } from '../../components/evaluation/TeacherEvaluationSidebar'
 import { TimerControls } from '../../components/timers/TimerControls'
 import { useLiveMirror } from '../../hooks/useLiveMirror'
@@ -58,7 +61,13 @@ function CommandCenterInner() {
   const [persistReady, setPersistReady] = useState(() => useSessionStore.persist.hasHydrated())
   const [hydrating, setHydrating] = useState(!session)
 
-  const { connected } = useSessionRealtime(session?.id)
+  const {
+    connected,
+    syncStatus: sessionSync,
+    lastSyncAt,
+    lastLatencyMs,
+    refresh: resyncSession,
+  } = useSessionRealtime(session?.id)
   const { teams: liveTeams, syncStatus: mirrorSync } = useLiveMirror(session?.id)
   const { timers } = useTimersRealtime(session?.id)
   const { latest: completionAlert, history: completionHistory, dismiss } = useCompletionBell(
@@ -85,14 +94,7 @@ function CommandCenterInner() {
     void loadLatestTeacherSession()
       .then((latest) => {
         if (cancelled || !latest) return
-        setSession({
-          id: latest.id,
-          joinCode: latest.join_code,
-          title: latest.title,
-          status: latest.status,
-          paceMode: latest.pace_mode,
-          currentStage: latest.current_stage as LessonStageId,
-        })
+        setSession(mapSessionRowToLocal(latest))
       })
       .catch(() => undefined)
       .finally(() => {
@@ -146,15 +148,28 @@ function CommandCenterInner() {
     setNote(null)
     try {
       const updated = await setSessionStage(session.id, next.id)
+      const mapped = mapSessionRowToLocal(updated)
       setStage(next.id)
-      setSession({
-        ...session,
-        currentStage: next.id,
-        status: updated.status,
-      })
-      setNote(`Moved to ${next.title}`)
+      setSession(mapped)
+      setNote(`Students → ${next.title} (rev ${mapped.stageRevision ?? 0})`)
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'Could not change stage')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleStartLesson() {
+    if (!session) return
+    setBusy(true)
+    setNote(null)
+    try {
+      const first = DEFAULT_LESSON_STAGES[0]?.id ?? 'secret_mission'
+      const updated = await startLesson(session.id, first)
+      setSession(mapSessionRowToLocal(updated))
+      setNote('Lesson started — students leave waiting automatically')
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Could not start lesson')
     } finally {
       setBusy(false)
     }
@@ -166,9 +181,34 @@ function CommandCenterInner() {
     setBusy(true)
     try {
       const updated = await updateSessionStatus(session.id, nextStatus)
-      setSession({ ...session, status: updated.status })
+      setSession({ ...session, ...mapSessionRowToLocal(updated) })
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'Could not update status')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggleActivityClosed() {
+    if (!session) return
+    setBusy(true)
+    try {
+      const next = !session.activityClosed
+      const updated = await setActivityClosed(session.id, next)
+      setSession(mapSessionRowToLocal(updated))
+      setNote(next ? 'Activity closed for students' : 'Activity reopened for students')
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Could not update activity lock')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleResync() {
+    setBusy(true)
+    try {
+      await resyncSession()
+      setNote('Resynced live lesson state (answers preserved)')
     } finally {
       setBusy(false)
     }
@@ -252,6 +292,32 @@ function CommandCenterInner() {
           </div>
         }
       >
+        <Card className="mb-4" data-testid="live-lesson-status">
+          <CardContent className="space-y-2 pt-5 text-sm">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#8062B9]">
+              Live Lesson State
+            </p>
+            <p className="text-lg font-extrabold text-[var(--color-text-heading)]">
+              {stageTitle(session.currentStage)}
+            </p>
+            <p className="text-[var(--color-text-secondary)]">
+              Activity: {activityTypeForStage(session.currentStage).replaceAll('_', ' ')} · Status:{' '}
+              {session.status}
+              {session.activityClosed ? ' · CLOSED' : ' · open'}
+            </p>
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Stage revision {session.stageRevision ?? 0}
+              {lastSyncAt ? ` · Last sync ${new Date(lastSyncAt).toLocaleTimeString()}` : ''}
+              {lastLatencyMs != null ? ` · ~${lastLatencyMs}ms` : ''}
+              {' · '}
+              Session sync: {sessionSync}
+            </p>
+            <p className="rounded-[14px] bg-[var(--color-cream)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
+              Student preview: phones show this stage automatically. No student Start button.
+            </p>
+          </CardContent>
+        </Card>
+
         <div
           className="mb-4 flex flex-wrap items-center gap-2 rounded-[20px] border border-[var(--color-border)] bg-white/80 p-2 shadow-sm"
           data-testid="command-quick-bar"
@@ -259,12 +325,22 @@ function CommandCenterInner() {
           <span className="rounded-full bg-[var(--color-cream)] px-3 py-1 text-xs font-bold">
             Students {joinedCount} · Online {onlineCount}
           </span>
+          {session.status === 'waiting' || session.status === 'draft' ? (
+            <Button
+              size="sm"
+              data-testid="start-lesson"
+              disabled={busy}
+              onClick={() => void handleStartLesson()}
+            >
+              <Play className="h-4 w-4" /> Start Lesson
+            </Button>
+          ) : null}
           <Button
             variant="secondary"
             size="sm"
             data-testid="stage-prev"
             aria-label="Previous stage"
-            disabled={busy || stageIndex <= 0}
+            disabled={busy || stageIndex <= 0 || session.status === 'waiting'}
             onClick={() => void moveStage(-1)}
           >
             <ChevronLeft className="h-4 w-4" /> Prev
@@ -274,7 +350,11 @@ function CommandCenterInner() {
             size="sm"
             data-testid="stage-next"
             aria-label="Next stage"
-            disabled={busy || stageIndex >= DEFAULT_LESSON_STAGES.length - 1}
+            disabled={
+              busy ||
+              stageIndex >= DEFAULT_LESSON_STAGES.length - 1 ||
+              session.status === 'waiting'
+            }
             onClick={() => void moveStage(1)}
           >
             Next <ChevronRight className="h-4 w-4" />
@@ -282,6 +362,24 @@ function CommandCenterInner() {
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => void togglePause()}>
             {session.status === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
             {session.status === 'paused' ? 'Resume' : 'Pause'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="close-activity"
+            disabled={busy || session.status === 'waiting'}
+            onClick={() => void toggleActivityClosed()}
+          >
+            {session.activityClosed ? 'Open Activity' : 'Close Activity'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="resync-lesson"
+            disabled={busy}
+            onClick={() => void handleResync()}
+          >
+            Resync
           </Button>
           <Button
             variant="secondary"

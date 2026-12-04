@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card'
 import { PRE_POST_QUESTIONS } from '../../lib/assessmentBank'
+import { activityTypeForStage } from '../../lib/liveLesson'
+import { useSessionRealtime } from '../../hooks/useSessionRealtime'
 import { useSessionStore } from '../../store/sessionStore'
 import { startAttempt, submitAttempt } from '../../services/assessments'
 
@@ -13,12 +15,23 @@ export function AssessmentPage() {
   const navigate = useNavigate()
   const session = useSessionStore((s) => s.session)
   const participant = useSessionStore((s) => s.participant)
+  useSessionRealtime(session?.id)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [attemptId, setAttemptId] = useState<string | null>(null)
   const [result, setResult] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const questions = useMemo(() => PRE_POST_QUESTIONS, [])
+
+  // Teacher-led: leave assessment when the shared stage moves away.
+  useEffect(() => {
+    if (!session) return
+    const activity = activityTypeForStage(session.currentStage)
+    const expected = assessmentType === 'pre' ? 'pre_assessment' : 'post_assessment'
+    if (activity !== expected) {
+      navigate('/student/live', { replace: true })
+    }
+  }, [session?.currentStage, session?.stageRevision, session, assessmentType, navigate])
 
   async function ensureAttempt() {
     if (!session || !participant || attemptId) return attemptId

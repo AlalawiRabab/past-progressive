@@ -91,11 +91,36 @@ export async function createLessonSession(input: {
   return session as LessonSessionRow
 }
 
-export async function setSessionStage(sessionId: string, stage: string) {
+async function bumpLiveSettings(
+  sessionId: string,
+  patch: Record<string, unknown>,
+  livePatch: Record<string, unknown>,
+) {
   const supabase = getSupabase()
+  const { data: current, error: readError } = await supabase
+    .from('lesson_sessions')
+    .select('settings')
+    .eq('id', sessionId)
+    .maybeSingle()
+  if (readError) throw readError
+
+  const settings = { ...((current?.settings as Record<string, unknown>) ?? {}) }
+  const live = { ...((settings.live as Record<string, unknown>) ?? {}) }
+  const stageRevision = Number(live.stageRevision ?? 0) + 1
+  settings.live = {
+    ...live,
+    ...livePatch,
+    stageRevision,
+    updatedAt: new Date().toISOString(),
+  }
+
   const { data, error } = await supabase
     .from('lesson_sessions')
-    .update({ current_stage: stage, status: 'active' })
+    .update({
+      ...patch,
+      settings,
+      updated_at: new Date().toISOString(),
+    })
     .eq('id', sessionId)
     .select('*')
     .single()
@@ -103,16 +128,69 @@ export async function setSessionStage(sessionId: string, stage: string) {
   return data as LessonSessionRow
 }
 
+export async function setSessionStage(sessionId: string, stage: string) {
+  return bumpLiveSettings(
+    sessionId,
+    { current_stage: stage, status: 'active' },
+    {
+      activityId: stage,
+      activityType: stage,
+      activityClosed: false,
+      whiteboardOpen: stage === 'mission_rooms' || stage === 'live_whiteboard',
+      assessmentOpen: stage === 'memory_check' || stage === 'final_assessment',
+    },
+  )
+}
+
+/** Teacher Start Lesson — activates session and forces first-stage delivery. */
+export async function startLesson(sessionId: string, stage = 'secret_mission') {
+  return bumpLiveSettings(
+    sessionId,
+    { current_stage: stage, status: 'active' },
+    {
+      activityId: stage,
+      activityType: stage,
+      activityClosed: false,
+      whiteboardOpen: false,
+      assessmentOpen: false,
+    },
+  )
+}
+
+export async function setActivityClosed(sessionId: string, closed: boolean) {
+  return bumpLiveSettings(sessionId, {}, { activityClosed: closed })
+}
+
 export async function updateSessionStatus(sessionId: string, status: SessionStatus) {
   const supabase = getSupabase()
   const { data, error } = await supabase
     .from('lesson_sessions')
-    .update({ status })
+    .update({ status, updated_at: new Date().toISOString() })
     .eq('id', sessionId)
     .select('*')
     .single()
   if (error) throw error
   return data as LessonSessionRow
+}
+
+export function mapSessionRowToLocal(row: LessonSessionRow) {
+  const live = ((row.settings as Record<string, unknown> | undefined)?.live ?? {}) as {
+    stageRevision?: number
+    activityClosed?: boolean
+    whiteboardOpen?: boolean
+  }
+  return {
+    id: row.id,
+    joinCode: row.join_code,
+    title: row.title,
+    status: row.status,
+    paceMode: row.pace_mode,
+    currentStage: row.current_stage as import('../lib/lesson').LessonStageId,
+    stageRevision: Number(live.stageRevision ?? 0),
+    updatedAt: row.updated_at,
+    activityClosed: Boolean(live.activityClosed),
+    whiteboardOpen: live.whiteboardOpen !== false,
+  }
 }
 
 export async function loadLatestTeacherSession() {

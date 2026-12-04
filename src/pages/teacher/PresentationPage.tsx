@@ -10,6 +10,8 @@ import { useSessionStore } from '../../store/sessionStore'
 import { SoftTrophy } from '../../components/brand/SoftIllustrations'
 import { unlockAudio } from '../../lib/audio'
 import { usePresentationRealtime } from '../../hooks/usePresentationRealtime'
+import { useSessionRealtime } from '../../hooks/useSessionRealtime'
+import { stageTitle } from '../../lib/liveLesson'
 import { setPresentationMode, type PresentationMode } from '../../services/presentation'
 import { fetchLeaderboard } from '../../services/scoring'
 import { fetchUnlockedClues } from '../../services/missions'
@@ -28,6 +30,7 @@ const MODES: PresentationMode[] = [
 export function PresentationPage() {
   const navigate = useNavigate()
   const session = useSessionStore((s) => s.session)
+  const { syncStatus: sessionSync } = useSessionRealtime(session?.id)
   const { mode, focusTeam, syncStatus } = usePresentationRealtime(session?.id)
   const { teams: liveTeams } = useLiveMirror(session?.id)
   const [localMode, setLocalMode] = useState<PresentationMode>('lesson')
@@ -68,11 +71,11 @@ export function PresentationPage() {
       {!hideControls ? (
         <AppShell
           title="Presentation Mode"
-          subtitle="16:9 · Controlled from Command Center · Teams share"
+          subtitle={`Teacher-led · ${stageTitle(session?.currentStage)} · rev ${session?.stageRevision ?? 0}`}
           showConnection={false}
           actions={
             <div className="flex flex-wrap gap-2">
-              <ConnectionStatus status={syncStatus} />
+              <ConnectionStatus status={sessionSync === 'live' ? syncStatus : sessionSync} />
               {MODES.map((item) => (
                 <Button
                   key={item}
@@ -98,6 +101,7 @@ export function PresentationPage() {
           <PresentationStage
             mode={localMode}
             sessionCode={session?.joinCode}
+            currentStageLabel={stageTitle(session?.currentStage)}
             observerUrl={observerDemoUrl}
             scores={scores}
             clues={clues}
@@ -117,6 +121,7 @@ export function PresentationPage() {
           <PresentationStage
             mode={localMode}
             sessionCode={session?.joinCode}
+            currentStageLabel={stageTitle(session?.currentStage)}
             observerUrl={observerDemoUrl}
             scores={scores}
             clues={clues}
@@ -132,6 +137,7 @@ export function PresentationPage() {
 function PresentationStage({
   mode,
   sessionCode,
+  currentStageLabel,
   observerUrl,
   scores,
   clues,
@@ -140,6 +146,7 @@ function PresentationStage({
 }: {
   mode: PresentationMode
   sessionCode?: string
+  currentStageLabel?: string
   observerUrl: string
   scores: Array<{ team_key: string; score: number; name: string }>
   clues: string[]
@@ -242,7 +249,7 @@ function PresentationStage({
         {DEFAULT_SCHOOL_META.projectName}
       </p>
       <h2 className="mt-3 text-5xl font-extrabold text-[var(--color-text-heading)]">
-        {DEFAULT_SCHOOL_META.lessonTitle}
+        {currentStageLabel || DEFAULT_SCHOOL_META.lessonTitle}
       </h2>
       <p className="mt-4 text-2xl text-[var(--color-text-secondary)]">
         Past Progressive · Grade 5 · {sessionCode ? `Code ${sessionCode}` : 'Waiting for session'}

@@ -15,13 +15,12 @@ import { ContentStudioPage } from './pages/teacher/ContentStudioPage'
 import { TeacherPlaceholderPage } from './pages/teacher/TeacherPlaceholderPage'
 import { StudentJoinPage } from './pages/student/StudentJoinPage'
 import { StudentLobbyPage } from './pages/student/StudentLobbyPage'
-import { StudentMissionPage } from './pages/student/StudentMissionPage'
+import { StudentLiveLessonPage } from './pages/student/StudentLiveLessonPage'
 import { AssessmentPage } from './pages/student/AssessmentPage'
 import { PassportPage } from './pages/student/PassportPage'
 import { ObserverJoinPage } from './pages/observer/ObserverJoinPage'
 import { ObserverPortalPage } from './pages/observer/ObserverPortalPage'
 import { SetupRequiredPage } from './pages/SetupRequiredPage'
-import { LessonActivitiesPage } from './pages/lesson/LessonActivitiesPage'
 import { AuthBootstrap } from './components/auth/AuthBootstrap'
 import { ErrorBoundary } from './components/system/ErrorBoundary'
 
@@ -57,11 +56,13 @@ export default function App() {
 
         <Route path="/student/join" element={<StudentJoinPage />} />
         <Route path="/student/lobby" element={<StudentLobbyPage />} />
-        <Route path="/student/mission" element={<StudentMissionPage />} />
+        <Route path="/student/live" element={<StudentLiveLessonPage />} />
+        {/* Legacy mission / activity URLs redirect into the teacher-led live engine */}
+        <Route path="/student/mission" element={<Navigate to="/student/live" replace />} />
         <Route path="/student/assessment/:type" element={<AssessmentPage />} />
         <Route path="/student/passport" element={<PassportPage />} />
-        <Route path="/student/whiteboard" element={<WhiteboardPage />} />
-        <Route path="/student/activities/:stageId" element={<LessonActivitiesPage />} />
+        <Route path="/student/whiteboard" element={<Navigate to="/student/live" replace />} />
+        <Route path="/student/activities/:stageId" element={<Navigate to="/student/live" replace />} />
 
         <Route path="/observer/join" element={<ObserverJoinPage />} />
         <Route path="/observer/session/:sessionId" element={<ObserverPortalPage />} />

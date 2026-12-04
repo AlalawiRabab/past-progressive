@@ -20,6 +20,10 @@ export interface LocalSessionSnapshot {
   paceMode: PaceMode
   currentStage: LessonStageId
   teacherName?: string
+  stageRevision?: number
+  updatedAt?: string
+  activityClosed?: boolean
+  whiteboardOpen?: boolean
 }
 
 interface SessionState {
