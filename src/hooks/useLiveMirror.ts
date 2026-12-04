@@ -8,14 +8,25 @@ export function useLiveMirror(sessionId?: string) {
   const [teams, setTeams] = useState<TeamLiveState[]>([])
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('offline')
   const [error, setError] = useState<string | null>(null)
-  const refreshRef = useRef<() => Promise<void>>(async () => undefined)
+  const refreshRef = useRef<(opts?: { quiet?: boolean }) => Promise<void>>(async () => undefined)
 
-  const refresh = useCallback(async () => {
+  const subscribedRef = useRef(false)
+
+  const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
     if (!sessionId) return
-    setSyncStatus((prev) => (prev === 'live' ? 'synchronizing' : prev === 'offline' ? 'connecting' : prev))
+    if (!opts?.quiet) {
+      setSyncStatus((prev) =>
+        prev === 'live' || subscribedRef.current
+          ? 'synchronizing'
+          : prev === 'offline'
+            ? 'connecting'
+            : prev,
+      )
+    }
     try {
       setTeams(await fetchLiveTeamStates(sessionId))
       setError(null)
+      if (subscribedRef.current) setSyncStatus('live')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Mirror sync failed')
       setSyncStatus('error')
@@ -39,7 +50,7 @@ export function useLiveMirror(sessionId?: string) {
 
     let active = true
     const onChange = () => {
-      void refreshRef.current()
+      void refreshRef.current({ quiet: true })
     }
 
     const channel = createUniqueChannel(supabase, `mirror:${sessionId}`)
@@ -81,9 +92,10 @@ export function useLiveMirror(sessionId?: string) {
       )
       .subscribe((status) => {
         if (!active) return
+        subscribedRef.current = status === 'SUBSCRIBED'
         setSyncStatus(syncStatusFromRealtime(status))
         if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          void refreshRef.current()
+          void refreshRef.current({ quiet: status === 'SUBSCRIBED' })
         }
       })
 
@@ -95,6 +107,7 @@ export function useLiveMirror(sessionId?: string) {
 
     return () => {
       active = false
+      subscribedRef.current = false
       window.removeEventListener('online', onOnline)
       void safeRemoveChannel(supabase, channel)
     }

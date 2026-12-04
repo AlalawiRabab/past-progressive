@@ -7,7 +7,7 @@ import { useSessionStore } from '../store/sessionStore'
 
 /**
  * Teacher-led lesson sync: hydrate + realtime + light poll fallback.
- * Poll is a safety net for missed events (2.5s), not the primary path.
+ * Poll is a safety net for missed events, not the primary path.
  */
 export function useSessionRealtime(sessionId?: string) {
   const storeSessionId = useSessionStore((s) => s.session?.id)
@@ -17,15 +17,22 @@ export function useSessionRealtime(sessionId?: string) {
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null)
   const id = sessionId ?? storeSessionId
   const appliedRevision = useRef(0)
+  const subscribedRef = useRef(false)
 
   useEffect(() => {
     const supabase = tryGetSupabase()
     if (!id || !supabase) {
       setSyncStatus('offline')
+      subscribedRef.current = false
       return
     }
 
     let active = true
+
+    function markSynced() {
+      if (!active) return
+      if (subscribedRef.current) setSyncStatus('live')
+    }
 
     function applyRow(row: LessonSessionRow, source: 'hydrate' | 'realtime' | 'poll') {
       const current = useSessionStore.getState().session
@@ -33,7 +40,11 @@ export function useSessionRealtime(sessionId?: string) {
       const mapped = mapSessionRowToLocal(row)
       const rev = mapped.stageRevision ?? 0
       // Ignore stale poll/realtime that would rewind a newer local revision.
-      if (source !== 'hydrate' && rev < appliedRevision.current && mapped.currentStage === current.currentStage) {
+      if (
+        source !== 'hydrate' &&
+        rev < appliedRevision.current &&
+        mapped.currentStage === current.currentStage
+      ) {
         return
       }
       appliedRevision.current = Math.max(appliedRevision.current, rev)
@@ -45,18 +56,26 @@ export function useSessionRealtime(sessionId?: string) {
       }
     }
 
-    async function hydrate() {
-      setSyncStatus((s) => (s === 'live' ? 'synchronizing' : 'connecting'))
+    async function hydrate(opts?: { quiet?: boolean }) {
+      if (!opts?.quiet) {
+        setSyncStatus((s) => (s === 'live' || subscribedRef.current ? 'synchronizing' : 'connecting'))
+      }
       const { data, error } = await supabase!
         .from('lesson_sessions')
         .select('*')
         .eq('id', id)
         .maybeSingle()
-      if (!active || error || !data) {
-        if (error) setSyncStatus('error')
+      if (!active) return
+      if (error) {
+        setSyncStatus('error')
+        return
+      }
+      if (!data) {
+        markSynced()
         return
       }
       applyRow(data as LessonSessionRow, 'hydrate')
+      markSynced()
     }
 
     void hydrate()
@@ -74,13 +93,15 @@ export function useSessionRealtime(sessionId?: string) {
           const row = payload.new as LessonSessionRow | null
           if (!row?.id) return
           applyRow(row, 'realtime')
+          markSynced()
         },
       )
       .subscribe((status) => {
         if (!active) return
+        subscribedRef.current = status === 'SUBSCRIBED'
         setSyncStatus(syncStatusFromRealtime(status))
         if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          void hydrate()
+          void hydrate({ quiet: status === 'SUBSCRIBED' })
         }
       })
 
@@ -93,8 +114,9 @@ export function useSessionRealtime(sessionId?: string) {
           .maybeSingle()
         if (!active || !data) return
         applyRow(data as LessonSessionRow, 'poll')
+        markSynced()
       })()
-    }, 2500)
+    }, 1500)
 
     const onOnline = () => {
       setSyncStatus('reconnecting')
@@ -104,6 +126,7 @@ export function useSessionRealtime(sessionId?: string) {
 
     return () => {
       active = false
+      subscribedRef.current = false
       window.clearInterval(poll)
       window.removeEventListener('online', onOnline)
       void safeRemoveChannel(supabase, channel)
@@ -118,14 +141,19 @@ export function useSessionRealtime(sessionId?: string) {
     refresh: async () => {
       const supabase = tryGetSupabase()
       if (!id || !supabase) return
+      setSyncStatus((s) => (s === 'live' ? 'synchronizing' : s))
       const { data } = await supabase.from('lesson_sessions').select('*').eq('id', id).maybeSingle()
-      if (!data) return
+      if (!data) {
+        if (subscribedRef.current) setSyncStatus('live')
+        return
+      }
       const current = useSessionStore.getState().session
       if (!current) return
       const mapped = mapSessionRowToLocal(data as LessonSessionRow)
       appliedRevision.current = Math.max(appliedRevision.current, mapped.stageRevision ?? 0)
       setSession({ ...current, ...mapped })
       setLastSyncAt(new Date().toISOString())
+      if (subscribedRef.current) setSyncStatus('live')
     },
   }
 }

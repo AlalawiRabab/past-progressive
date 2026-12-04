@@ -161,6 +161,18 @@ export async function setActivityClosed(sessionId: string, closed: boolean) {
   return bumpLiveSettings(sessionId, {}, { activityClosed: closed })
 }
 
+/** Teacher-paced assessment question pointer (shared live state). */
+export async function setLiveQuestionIndex(sessionId: string, questionIndex: number) {
+  return bumpLiveSettings(
+    sessionId,
+    {},
+    {
+      questionIndex,
+      questionRevision: Number(questionIndex) + 1,
+    },
+  )
+}
+
 export async function updateSessionStatus(sessionId: string, status: SessionStatus) {
   const supabase = getSupabase()
   const { data, error } = await supabase
@@ -178,6 +190,7 @@ export function mapSessionRowToLocal(row: LessonSessionRow) {
     stageRevision?: number
     activityClosed?: boolean
     whiteboardOpen?: boolean
+    questionIndex?: number
   }
   return {
     id: row.id,
@@ -190,6 +203,7 @@ export function mapSessionRowToLocal(row: LessonSessionRow) {
     updatedAt: row.updated_at,
     activityClosed: Boolean(live.activityClosed),
     whiteboardOpen: live.whiteboardOpen !== false,
+    questionIndex: Number(live.questionIndex ?? 0),
   }
 }
 

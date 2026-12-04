@@ -25,6 +25,33 @@ export async function startAttempt(input: {
   return data
 }
 
+/** Persist one answer immediately so the teacher live panel updates without full submit. */
+export async function saveAnswerProgress(input: {
+  attemptId: string
+  questionId: string
+  value: string
+}) {
+  const supabase = getSupabase()
+  const question = PRE_POST_QUESTIONS.find((q) => q.id === input.questionId)
+  if (!question) throw new Error('Unknown question')
+  const needsReview = Boolean(question.writing)
+  const given = input.value
+  const isCorrect = needsReview || !given ? null : given === question.answer
+  const { error } = await supabase.from('assessment_answers').upsert(
+    {
+      attempt_id: input.attemptId,
+      question_id: question.id,
+      skill: question.skill,
+      answer: { value: given },
+      is_correct: isCorrect,
+      score: isCorrect ? question.points : needsReview ? null : given ? 0 : null,
+      needs_teacher_review: needsReview,
+    },
+    { onConflict: 'attempt_id,question_id' },
+  )
+  if (error) throw error
+}
+
 export async function submitAttempt(input: {
   attemptId: string
   answers: Record<string, string>
@@ -70,6 +97,94 @@ export async function submitAttempt(input: {
     .single()
   if (error) throw error
   return data
+}
+
+export interface LiveStudentAssessmentRow {
+  participantId: string
+  displayName: string
+  teamId: string | null
+  teamKey?: string | null
+  isOnline: boolean
+  attemptId: string | null
+  attemptStatus: string | null
+  score: number | null
+  maxScore: number | null
+  percent: number | null
+  submittedAt: string | null
+  answers: Array<{
+    questionId: string
+    value: string
+    isCorrect: boolean | null
+    score: number | null
+    needsReview: boolean
+    updatedAt?: string
+  }>
+}
+
+export async function fetchLiveAssessmentBoard(
+  sessionId: string,
+  assessmentType: 'pre' | 'post',
+): Promise<LiveStudentAssessmentRow[]> {
+  const supabase = getSupabase()
+  const [participantsRes, attemptsRes, teamsRes] = await Promise.all([
+    supabase
+      .from('session_participants')
+      .select('id, display_name, team_id, is_online')
+      .eq('session_id', sessionId)
+      .eq('role', 'student')
+      .order('display_name'),
+    supabase
+      .from('assessment_attempts')
+      .select('id, participant_id, status, score, max_score, percent, submitted_at')
+      .eq('session_id', sessionId)
+      .eq('assessment_type', assessmentType),
+    supabase.from('teams').select('id, team_key').eq('session_id', sessionId),
+  ])
+  if (participantsRes.error) throw participantsRes.error
+  if (attemptsRes.error) throw attemptsRes.error
+
+  const teamKeyById = new Map(
+    (teamsRes.data ?? []).map((t) => [t.id as string, t.team_key as string]),
+  )
+  const attempts = attemptsRes.data ?? []
+  const attemptIds = attempts.map((a) => a.id as string)
+  let answers: Array<Record<string, unknown>> = []
+  if (attemptIds.length) {
+    const { data, error } = await supabase
+      .from('assessment_answers')
+      .select('attempt_id, question_id, answer, is_correct, score, needs_teacher_review, created_at')
+      .in('attempt_id', attemptIds)
+    if (error) throw error
+    answers = data ?? []
+  }
+
+  return (participantsRes.data ?? []).map((p) => {
+    const attempt = attempts.find((a) => a.participant_id === p.id)
+    const attemptAnswers = answers
+      .filter((a) => a.attempt_id === attempt?.id)
+      .map((a) => ({
+        questionId: String(a.question_id),
+        value: String((a.answer as { value?: string } | null)?.value ?? ''),
+        isCorrect: (a.is_correct as boolean | null) ?? null,
+        score: (a.score as number | null) ?? null,
+        needsReview: Boolean(a.needs_teacher_review),
+        updatedAt: a.created_at as string | undefined,
+      }))
+    return {
+      participantId: p.id as string,
+      displayName: (p.display_name as string) || 'Unnamed student',
+      teamId: (p.team_id as string | null) ?? null,
+      teamKey: p.team_id ? teamKeyById.get(p.team_id as string) ?? null : null,
+      isOnline: Boolean(p.is_online),
+      attemptId: (attempt?.id as string | undefined) ?? null,
+      attemptStatus: (attempt?.status as string | undefined) ?? null,
+      score: (attempt?.score as number | null | undefined) ?? null,
+      maxScore: (attempt?.max_score as number | null | undefined) ?? null,
+      percent: (attempt?.percent as number | null | undefined) ?? null,
+      submittedAt: (attempt?.submitted_at as string | null | undefined) ?? null,
+      answers: attemptAnswers,
+    }
+  })
 }
 
 export async function saveSelfAssessment(input: {

@@ -36,7 +36,7 @@ export function AppShell({
             {showConnection ? (
               <ConnectionStatus
                 online={isSupabaseConfigured}
-                label={isSupabaseConfigured ? 'Supabase Ready' : 'Setup Required'}
+                label={isSupabaseConfigured ? 'Configured' : 'Setup Required'}
               />
             ) : null}
             {actions}

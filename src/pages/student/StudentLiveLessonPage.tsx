@@ -12,6 +12,7 @@ import { GrammarCode } from '../../components/lesson/GrammarCode'
 import { GrammarTransformer } from '../../components/lesson/GrammarTransformer'
 import { CrackTheCase } from '../../components/lesson/CrackTheCase'
 import { LearningObjectives } from '../../components/lesson/LearningObjectives'
+import { QuestionRenderer } from '../../components/assessment/QuestionRenderer'
 import { DEFAULT_SCHOOL_META } from '../../lib/lesson'
 import { PRE_POST_QUESTIONS } from '../../lib/assessmentBank'
 import { activityTypeForStage, stageTitle } from '../../lib/liveLesson'
@@ -20,7 +21,8 @@ import { useSessionRealtime } from '../../hooks/useSessionRealtime'
 import { useTimersRealtime } from '../../hooks/useTimersRealtime'
 import { useWhiteboardRealtime } from '../../hooks/useWhiteboardRealtime'
 import { useSessionStore } from '../../store/sessionStore'
-import { startAttempt, submitAttempt } from '../../services/assessments'
+import { saveAnswerProgress, startAttempt, submitAttempt } from '../../services/assessments'
+import { acknowledgeStage } from '../../services/stageAck'
 import { formatTimer } from '../../services/timers'
 import { tryGetSupabase } from '../../lib/supabase'
 
@@ -44,6 +46,27 @@ export function StudentLiveLessonPage() {
       navigate('/student/lobby', { replace: true })
     }
   }, [session, participant, navigate])
+
+  // Acknowledge rendered stage so teacher can see real sync (requires APPLY_009).
+  useEffect(() => {
+    if (!session || !participant || participant.role !== 'student') return
+    if (session.status !== 'active') return
+    void acknowledgeStage({
+      participantId: participant.id,
+      stage: session.currentStage,
+      stageRevision: session.stageRevision ?? 0,
+      activity: activityTypeForStage(session.currentStage),
+    })
+  }, [
+    session?.id,
+    session?.currentStage,
+    session?.stageRevision,
+    session?.status,
+    participant?.id,
+    participant?.role,
+    session,
+    participant,
+  ])
 
   if (!session || !participant?.teamKey) return null
 
@@ -170,8 +193,14 @@ function AssessmentEmbed({ type }: { type: 'pre' | 'post' }) {
   const session = useSessionStore((s) => s.session)
   const participant = useSessionStore((s) => s.participant)
   const closed = Boolean(session?.activityClosed)
+  const questionIndex = Math.min(
+    Math.max(0, session?.questionIndex ?? 0),
+    PRE_POST_QUESTIONS.length - 1,
+  )
+  const question = PRE_POST_QUESTIONS[questionIndex]
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [attemptId, setAttemptId] = useState<string | null>(null)
+  const [saveStatus, setSaveStatus] = useState<string | null>(null)
   const [result, setResult] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -184,6 +213,19 @@ function AssessmentEmbed({ type }: { type: 'pre' | 'post' }) {
     })
     setAttemptId(attempt.id as string)
     return attempt.id as string
+  }
+
+  async function onAnswerChange(value: string) {
+    if (!session || !participant || closed) return
+    setAnswers((prev) => ({ ...prev, [question.id]: value }))
+    setSaveStatus('Saving…')
+    try {
+      const id = (await ensureAttempt())!
+      await saveAnswerProgress({ attemptId: id, questionId: question.id, value })
+      setSaveStatus('Saved')
+    } catch (err) {
+      setSaveStatus(err instanceof Error ? err.message : 'Save failed')
+    }
   }
 
   async function onSubmit() {
@@ -209,38 +251,19 @@ function AssessmentEmbed({ type }: { type: 'pre' | 'post' }) {
         <CardTitle>{type === 'pre' ? 'Pre-Assessment' : 'Post-Assessment'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {PRE_POST_QUESTIONS.map((question) => (
-          <div key={question.id} className="rounded-[18px] bg-[var(--color-cream)] p-4">
-            <p className="break-words font-semibold">{question.prompt}</p>
-            {question.writing ? (
-              <textarea
-                className="mt-2 min-h-20 w-full max-w-full rounded-[14px] border border-[var(--color-border)] p-3 text-sm"
-                value={answers[question.id] ?? ''}
-                disabled={closed}
-                onChange={(e) =>
-                  setAnswers((prev) => ({ ...prev, [question.id]: e.target.value }))
-                }
-              />
-            ) : (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {question.options.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    disabled={closed}
-                    className="rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
-                    style={{
-                      outline: answers[question.id] === option ? '2px solid #8062B9' : undefined,
-                    }}
-                    onClick={() => setAnswers((prev) => ({ ...prev, [question.id]: option }))}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
+        <QuestionRenderer
+          question={question}
+          index={questionIndex}
+          total={PRE_POST_QUESTIONS.length}
+          value={answers[question.id] ?? ''}
+          closed={closed}
+          onChange={(value) => void onAnswerChange(value)}
+        />
+        {saveStatus ? (
+          <p className="text-xs text-[var(--color-text-muted)]" data-testid="answer-save-status">
+            {saveStatus}
+          </p>
+        ) : null}
         <Button disabled={busy || closed} onClick={() => void onSubmit()}>
           {busy ? 'Saving…' : 'Submit Assessment'}
         </Button>

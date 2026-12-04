@@ -24,6 +24,7 @@ export interface LocalSessionSnapshot {
   updatedAt?: string
   activityClosed?: boolean
   whiteboardOpen?: boolean
+  questionIndex?: number
 }
 
 interface SessionState {

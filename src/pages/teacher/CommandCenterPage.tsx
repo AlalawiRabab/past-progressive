@@ -29,8 +29,11 @@ import {
 import { activityTypeForStage, stageTitle } from '../../lib/liveLesson'
 import { TeacherEvaluationSidebar } from '../../components/evaluation/TeacherEvaluationSidebar'
 import { TimerControls } from '../../components/timers/TimerControls'
+import { LiveAssessmentWorkspace } from '../../components/teacher/LiveAssessmentWorkspace'
+import { StudentLivePreview } from '../../components/teacher/StudentLivePreview'
 import { useLiveMirror } from '../../hooks/useLiveMirror'
 import { useSessionRealtime } from '../../hooks/useSessionRealtime'
+import { useStageAcknowledgements } from '../../hooks/useStageAcknowledgements'
 import { unlockAudio, playTeamSound } from '../../lib/audio'
 import { formatTimer } from '../../services/timers'
 import { useTimersRealtime } from '../../hooks/useTimersRealtime'
@@ -62,7 +65,6 @@ function CommandCenterInner() {
   const [hydrating, setHydrating] = useState(!session)
 
   const {
-    connected,
     syncStatus: sessionSync,
     lastSyncAt,
     lastLatencyMs,
@@ -70,10 +72,19 @@ function CommandCenterInner() {
   } = useSessionRealtime(session?.id)
   const { teams: liveTeams, syncStatus: mirrorSync } = useLiveMirror(session?.id)
   const { timers } = useTimersRealtime(session?.id)
+  const {
+    rows: ackRows,
+    syncedCount,
+    connectedCount,
+    totalStudents,
+  } = useStageAcknowledgements(session?.id, session?.currentStage, session?.stageRevision)
   const { latest: completionAlert, history: completionHistory, dismiss } = useCompletionBell(
     session?.id,
     soundsEnabled,
   )
+  const activityType = activityTypeForStage(session?.currentStage)
+  const isAssessment =
+    activityType === 'pre_assessment' || activityType === 'post_assessment'
 
   useEffect(() => {
     if (useSessionStore.persist.hasHydrated()) {
@@ -256,12 +267,21 @@ function CommandCenterInner() {
   return (
     <div className="min-h-dvh">
       <AppShell
-        title="Live Classroom Command Center"
-        subtitle={`Code ${session.joinCode} · ${(session.currentStage ?? 'secret_mission').replaceAll('_', ' ')}`}
+        title="Live Teaching Studio"
+        subtitle={`Code ${session.joinCode} · ${stageTitle(session.currentStage)}`}
+        showConnection={false}
         actions={
           <div className="flex items-center gap-2">
             <ConnectionStatus
-              status={mirrorSync === 'live' && connected ? 'live' : mirrorSync}
+              status={
+                sessionSync === 'live' && mirrorSync === 'live'
+                  ? 'live'
+                  : sessionSync === 'synchronizing' || mirrorSync === 'synchronizing'
+                    ? 'synchronizing'
+                    : sessionSync !== 'live'
+                      ? sessionSync
+                      : mirrorSync
+              }
             />
             <Button variant="secondary" size="sm" onClick={openPresentationWindow}>
               <Presentation className="h-4 w-4" />
@@ -312,18 +332,65 @@ function CommandCenterInner() {
               {' · '}
               Session sync: {sessionSync}
             </p>
-            <p className="rounded-[14px] bg-[var(--color-cream)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
-              Student preview: phones show this stage automatically. No student Start button.
+            <p className="text-xs font-semibold text-[var(--color-text-secondary)]" data-testid="stage-ack-summary">
+              Connected {connectedCount}/{totalStudents} · Synced to this stage {syncedCount}/
+              {totalStudents}
+              {totalStudents > 0 && syncedCount < totalStudents ? ' · Waiting for sync' : ''}
             </p>
+            {ackRows.length > 0 ? (
+              <ul className="max-h-28 space-y-1 overflow-y-auto text-xs text-[var(--color-text-secondary)]">
+                {ackRows.map((row) => (
+                  <li key={row.id}>
+                    <strong>{row.display_name}</strong>
+                    {row.confirmed_stage
+                      ? ` · confirmed ${row.confirmed_stage} rev ${row.confirmed_stage_revision ?? 0}`
+                      : ' · not confirmed yet'}
+                    {row.is_online ? '' : ' · offline'}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-[var(--color-text-muted)]">
+                Stage acknowledgements need APPLY_009 (or students have not joined yet).
+              </p>
+            )}
           </CardContent>
         </Card>
+
+        <div className="mb-4 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+          <StudentLivePreview
+            stage={session.currentStage}
+            stageRevision={session.stageRevision}
+            questionIndex={session.questionIndex ?? 0}
+            focusAck={ackRows[0] ?? null}
+            teamKey={selectedTeam}
+          />
+          <details className="rounded-[24px] border border-[var(--color-border)] bg-white/80 p-4">
+            <summary className="cursor-pointer text-sm font-extrabold text-[var(--color-text-heading)]">
+              Timers (secondary)
+            </summary>
+            <div className="mt-3">
+              <TimerControls sessionId={session.id} />
+            </div>
+          </details>
+        </div>
+
+        {isAssessment ? (
+          <div className="mb-4">
+            <LiveAssessmentWorkspace
+              sessionId={session.id}
+              assessmentType={activityType === 'post_assessment' ? 'post' : 'pre'}
+              questionIndex={session.questionIndex ?? 0}
+            />
+          </div>
+        ) : null}
 
         <div
           className="mb-4 flex flex-wrap items-center gap-2 rounded-[20px] border border-[var(--color-border)] bg-white/80 p-2 shadow-sm"
           data-testid="command-quick-bar"
         >
           <span className="rounded-full bg-[var(--color-cream)] px-3 py-1 text-xs font-bold">
-            Students {joinedCount} · Online {onlineCount}
+            Students {joinedCount} · Online {onlineCount} · Synced {syncedCount}
           </span>
           {session.status === 'waiting' || session.status === 'draft' ? (
             <Button
@@ -468,10 +535,6 @@ function CommandCenterInner() {
             {note}
           </p>
         ) : null}
-
-        <div className="mb-4">
-          <TimerControls sessionId={session.id} />
-        </div>
 
         <div className={`grid gap-4 ${sidebarOpen ? 'xl:grid-cols-[1fr_320px]' : ''}`}>
           <div className="grid gap-4 md:grid-cols-2" data-testid="live-mission-mirror">
